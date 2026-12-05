@@ -1,5 +1,5 @@
 # Shared by setup and the installation check. Pass the checkout as the first argument.
-source_names=(atlas-mlir merlin model2MLIR atlas-torchao Baremetal-IDE npu_model riscv-isa-sim)
+source_names=(atlas-mlir merlin model2MLIR atlas-torchao Baremetal-IDE penguin-perfmodel riscv-isa-sim)
 git_excludes=(':(exclude,icase)*hammer*' ':(exclude,icase)*vlsi*'
               ':(exclude,icase)*tstech16c*' ':(exclude,icase)*tstech16i*')
 

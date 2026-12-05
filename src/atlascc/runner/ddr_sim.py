@@ -2,7 +2,7 @@
 
 Writes and reads go straight to a sparse file the size of board DDR. Starting the hart runs Spike from the entry with
 that file mapped as DDR and the Atlas devices of spike_atlas.cc: IMEM and CSR words reach the model checker's
-functional runtime, which executes each launch in the pinned model (numerics="rtl") over the same file, and the UART
+functional runtime, which executes each launch in the pinned penguin-perfmodel (rtl numerics) over the same file, and the UART
 records go to a log. The file and its session persist in the board directory across runs, as a powered board's DDR
 does. No tensor arithmetic is implemented here.
 """
