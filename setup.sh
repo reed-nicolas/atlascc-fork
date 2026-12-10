@@ -84,7 +84,7 @@ pip_locked() {  # pip_locked PYTHON LOCK: exact versions, each wheel checked aga
   "$1" -m pip install -q --require-hashes --no-deps --only-binary :all: --extra-index-url "$TORCH_INDEX" -r "$L/$2"
 }
 
-# 1. Toolchains: MLIR, CMake, and a C++ compiler to build atlas-opt; the RISC-V tools; Python 3.14 and the
+# 1. Toolchains: CMake, Ninja, and a C++ compiler to build LLVM and atlas-opt; the RISC-V tools; Python 3.14 and the
 #    C compiler the exactness checker is qualified with.
 env_create build
 env_create riscv
@@ -101,7 +101,27 @@ ln -sfn "$B/bin/x86_64-conda-linux-gnu-g++" "$P/bin/g++"
 # The checker compiles its arithmetic library with `cc` and binds that binary's hash in its qualification.
 ln -sfn "$C/bin/x86_64-conda-linux-gnu-gcc" "$P/bin/cc"
 
-# Build the compiler wheel against locked MLIR.
+# Merlin's pinned LLVM and MLIR, built by Merlin's tools/build-llvm.sh once per LLVM commit and shared by the installs
+# under this prefix. Its tools use the cache's own locked build environment for runtime libraries.
+llvm_pin=$(git -C "$SOURCES/merlin" rev-parse HEAD:third_party/llvm-project)
+llvm_cache=$base/llvm/$llvm_pin
+llvm=$llvm_cache/install
+if [[ ! -f $llvm/.done-llvm ]]; then
+  step "building LLVM $llvm_pin with Merlin's tools/build-llvm.sh (see $LOG)"
+  E=$llvm_cache/env
+  { rm -rf -- "$E" &&
+    "$CONDA" create -y -q -p "$E" --file "$L/conda-build.txt" &&
+    "$HERE/scripts/submodules.sh" llvm &&
+    ( export PATH=$E/bin:$PATH CC=$E/bin/x86_64-conda-linux-gnu-cc CXX=$E/bin/x86_64-conda-linux-gnu-c++
+      nice -n 10 "$SOURCES/merlin/tools/build-llvm.sh" "$llvm" ); } >> "$LOG" 2>&1 || die "building LLVM failed; see $LOG"
+  touch "$llvm/.done-llvm"
+fi
+if [[ -d $llvm_cache/llvm-build ]]; then
+  find "$llvm_cache/llvm-build" \( -iname '*hammer*' -o -iname '*vlsi*' -o -iname '*tstech16c*' -o -iname '*tstech16i*' \) \
+    -prune -o -print0 | sort -zr | xargs -0r rm -d --
+fi
+
+# Build the compiler wheel against that LLVM.
 atlas_source=$P/atlas-source
 step "building the atlas-mlir wheel and atlas-opt (see $LOG)"
 ( export PATH=$P/bin:$B/bin:$PATH CC=$B/bin/x86_64-conda-linux-gnu-cc CXX=$B/bin/x86_64-conda-linux-gnu-c++
@@ -110,7 +130,7 @@ step "building the atlas-mlir wheel and atlas-opt (see $LOG)"
   revision=$(source_pin atlas-mlir)
   git -C "$SOURCES/atlas-mlir" archive "$revision" -- . "${git_excludes[@]}" | tar -xf - -C "$stage"
   printf '%s\n' "$revision" > "$stage/SOURCE_REVISION"
-  export CMAKE_ARGS="-DMLIR_DIR=$(q "$B/lib/cmake/mlir") -DLLVM_DIR=$(q "$B/lib/cmake/llvm")"
+  export CMAKE_ARGS="-DMLIR_DIR=$(q "$llvm/lib/cmake/mlir") -DLLVM_DIR=$(q "$llvm/lib/cmake/llvm")"
   export CMAKE_BUILD_PARALLEL_LEVEL=${CMAKE_BUILD_PARALLEL_LEVEL:-4}
   pip_locked "$B/bin/python" pip-build.txt
   "$B/bin/python" -m pip wheel -q --no-deps --no-build-isolation -w "$P/wheels" "$stage"
@@ -169,7 +189,8 @@ export ATLAS_MODEL_CHECKER_CC=$(q "$P/bin/cc")
 export COMPOSED_MODEL_PYTHON=$(q "$C/bin/python") ATLAS_CHECKER_QUALIFICATION=$(q "$P/qualification")
 export SPIKE=$(q "$S/bin/spike") SPIKE_INCLUDE=$(q "$S/include")
 export ATLAS_ROOT=$(q "$atlas_source") ATLAS_OOT_BIN_DIR=$(q "$atlas_bin")
-export MERLIN_OOT_DESIGN=$(q "$SOURCES/merlin/examples/designs/atlas/spec") MERLIN_MLIR_INSTALL=$(q "$B")
+export MERLIN_OOT_DESIGN=$(q "$SOURCES/merlin/examples/designs/atlas/spec") MERLIN_MLIR_INSTALL=$(q "$llvm")
+export MERLIN_CLANG=$(q "$llvm/bin/clang") MERLIN_MLIR_OPT=$(q "$llvm/bin/mlir-opt") MERLIN_MLIR_TRANSLATE=$(q "$llvm/bin/mlir-translate")
 export ATEN_CPU_CAPABILITY=default
 export PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1
 EOF
