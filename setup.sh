@@ -179,7 +179,7 @@ export ATLASCC_INSTALL_ROOT=$(q "$P")
 export ATLASCC_INSTALLED_REVISION=$(q "$revision")
 export ATLASCC_SOURCE_ROOT=$(q "$HERE")
 export PATH=$(q "$P/bin"):$(q "$P/venv/bin"):$(q "$R/riscv-tools/bin")\${PATH:+:\$PATH}
-export ATLAS_PENGUIN_ROOT=$(q "$SOURCES/penguin-perfmodel") ATLAS_PENGUIN_BIN=$(q "$P/bin/npu-model-rs")
+export ATLAS_PENGUIN_ROOT=$(q "$SOURCES/penguin-perfmodel") ATLAS_PENGUIN_BIN=$(q "$P/build/penguin/release/npu-model-rs")
 export ATLAS_BAREMETAL_IDE=$(q "$SOURCES/Baremetal-IDE") ATLAS_TORCHAO_ROOT=$(q "$SOURCES/atlas-torchao")
 export ATLAS_MODEL_CHECKER_PYTHON=$(q "$C/bin/python") ATLAS_REFERENCE_MODEL=penguin-perfmodel
 export ATLAS_MODEL_CHECKER_CC=$(q "$P/bin/cc")
@@ -209,8 +209,9 @@ step "building the penguin-perfmodel reference model"
   "$B/bin/cargo" build --release --locked --features rtl-numerics \
     --manifest-path "$SOURCES/penguin-perfmodel/Cargo.toml" --target-dir "$P/build/penguin" ) >> "$LOG" 2>&1 \
   || die "building penguin-perfmodel failed; see $LOG"
-ln -sfn "$P/build/penguin/release/npu-model-rs" "$P/bin/npu-model-rs"
-"$P/bin/npu-model-rs" --json "$P/build/penguin/probe.json" >> "$LOG" 2>&1 \
+seed=$("$C/bin/python" -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); from penguin_model import REGISTER_SEED; print(REGISTER_SEED)' \
+    "$atlas_source/python/atlas_mlir/exactness")
+"$P/build/penguin/release/npu-model-rs" --seed "$seed" --json "$P/build/penguin/probe.json" >> "$LOG" 2>&1 \
   && grep -q '"numerics": "rtl"' "$P/build/penguin/probe.json" \
   || die "penguin-perfmodel did not build with rtl-numerics; see $LOG"
 # The checker's --qualification directory is kept for the gate's interface; penguin-perfmodel needs no qualification.
