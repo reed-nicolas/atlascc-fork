@@ -12,7 +12,7 @@ conda_fingerprint() {
 }
 
 build_fingerprint() {
-  fingerprint "$1"/locks/pip-*.txt "$2" "$1/locks/memory-qualification.json" \
+  fingerprint "$1"/locks/pip-*.txt "$2" \
     "$1/setup.sh" "$1/.gitmodules" "$1/scripts/pins.sh" "$1/scripts/submodules.sh" \
     "$1/pyproject.toml"
 }

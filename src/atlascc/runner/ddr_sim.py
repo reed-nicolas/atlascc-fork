@@ -1,9 +1,9 @@
 """Simulated board for DDR kits: SophiaLake's DDR as a file, loaded the way FireSim's loadmem writes DRAM.
 
 Writes and reads go straight to a sparse file the size of board DDR. Starting the hart runs Spike from the entry with
-that file mapped as DDR and the Atlas devices of spike_atlas.cc: IMEM and CSR words reach the model checker's
-functional runtime, which executes each launch in the pinned penguin-perfmodel (rtl numerics) over the same file, and the UART
-records go to a log. The file and its session persist in the board directory across runs, as a powered board's DDR
+that file mapped as DDR and the Atlas devices of spike_atlas.cc: IMEM and CSR words reach atlas-mlir's penguin runtime,
+which executes each launch in the pinned penguin-perfmodel (rtl numerics) over the same file, and the UART records go
+to a log. The file and its session persist in the board directory across runs, as a powered board's DDR
 does. No tensor arithmetic is implemented here.
 """
 from __future__ import annotations
@@ -275,7 +275,14 @@ def _worker(path):
                        [owned_tools()['spike_atlas.cc']], safe_path(request['cache']), '.so')
     if shutil.which('dtc') is None:
         raise ValueError('dtc on PATH is required to attach the simulated Atlas devices')
-    runtime = step_runtime(request, work, base, size, resident_images=schedule)
+    window = deployment["window"]
+    if window["address"] != base:
+        raise TransportError("simulator device base differs from the DDR placement")
+    resident = deployment.get("resident")
+    load = min(size, window["bytes"] + (resident["bytes"] if resident else 0))
+    store = min(size, window["bytes"])
+    runtime = step_runtime(request, work, base, size, resident_images=schedule,
+                           dma_memory="dram", dma_limits=(load, store))
     descriptor = os.open(request['ddr'], os.O_RDWR)
     runtime.memory = mmap.mmap(descriptor, size, offset=base - request['ddr_base'])  # the device sees DDR itself
     os.close(descriptor)
