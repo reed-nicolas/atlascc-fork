@@ -207,18 +207,21 @@ EOF
 # in the checkout's own ignored target folder, where atlas-mlir's penguin_model looks for it.
 # Rust comes from the build environment's locked conda-forge toolchain and links with that environment's compiler.
 # Its build downloads the matching CPU LibTorch into the target directory unless LIBTORCH names one.
-step "building the penguin-perfmodel reference model"
+# The checkers call penguin-perfmodel's rtl-math through a C ABI library, built here too so nothing needs cargo later.
+step "building the penguin-perfmodel reference model and its numerics library"
 ( export PATH=$B/bin:$PATH CC=$B/bin/x86_64-conda-linux-gnu-cc CXX=$B/bin/x86_64-conda-linux-gnu-c++
   export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=$B/bin/x86_64-conda-linux-gnu-cc CARGO_HOME=${CARGO_HOME:-$P/cargo}
+  export ATLAS_PENGUIN_ROOT=$SOURCES/penguin-perfmodel
   seed=$("$C/bin/python" -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); from penguin_model import REGISTER_SEED; print(REGISTER_SEED)' \
     "$atlas_source/python/atlas_mlir/exactness") &&
-  "$B/bin/cargo" build --release --locked --features rtl-numerics \
-    --target-dir "$SOURCES/penguin-perfmodel/target" \
-    --manifest-path "$SOURCES/penguin-perfmodel/Cargo.toml" &&
+  "$B/bin/cargo" build --release --locked --features rtl-numerics --target-dir "$ATLAS_PENGUIN_ROOT/target" \
+    --manifest-path "$ATLAS_PENGUIN_ROOT/Cargo.toml" &&
   mkdir -p "$P/build" &&
-  "$SOURCES/penguin-perfmodel/target/release/npu-model-rs" --seed "$seed" --json "$P/build/penguin-probe.json" &&
-  grep -q '"numerics": "rtl"' "$P/build/penguin-probe.json" ) >> "$LOG" 2>&1 \
-  || die "building penguin-perfmodel with rtl-numerics failed; see $LOG"
+  "$ATLAS_PENGUIN_ROOT/target/release/npu-model-rs" --seed "$seed" --json "$P/build/penguin-probe.json" &&
+  grep -q '"numerics": "rtl"' "$P/build/penguin-probe.json" &&
+  "$C/bin/python" -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import penguin_numerics; penguin_numerics.library()' \
+    "$atlas_source/python/atlas_mlir/exactness" ) >> "$LOG" 2>&1 \
+  || die "building penguin-perfmodel with rtl-numerics or its numerics library failed; see $LOG"
 
 # Validate the exporter already present in the submodules.
 source "$P/env.sh"
