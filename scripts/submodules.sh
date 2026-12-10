@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Initialize the recorded submodules without checking out restricted paths or unrelated nested modules.
+# Initialize the recorded submodules, or with `llvm` only Merlin's LLVM submodule, without checking out restricted paths.
 set -euo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 source "$HERE/scripts/pins.sh"
@@ -25,4 +25,8 @@ update() {
   fi
   git -C "$parent" -c init.templateDir="$template" submodule update --init --depth 1 --filter=blob:none -- "$path"
 }
-for name in "${source_names[@]}"; do update "$HERE" "sources/$name"; done
+if [[ ${1:-} = llvm ]]; then
+  update "$HERE/sources/merlin" third_party/llvm-project
+else
+  for name in "${source_names[@]}"; do update "$HERE" "sources/$name"; done
+fi

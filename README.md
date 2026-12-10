@@ -4,7 +4,7 @@ The atlascc flow goes from [atlas-torchao](https://github.com/ucb-ee290c/atlas-t
 
 ## Setup
 
-You need Linux x86-64 with Bash, Git, a package manager (conda, mamba, or micromamba), about 15 GB of disk space, and network access.
+You need Linux x86-64 with Bash, Git, a package manager (conda, mamba, or micromamba), about 35 GB of disk space, and network access. The first setup builds Merlin's pinned LLVM, which takes about 15 minutes on 48 cores; later setups under the same `ATLASCC_PREFIX` reuse it while the LLVM commit is unchanged.
 
 This branch pins compiler and Merlin revisions that need to be published before setup can fetch them from the configured URLs.
 
