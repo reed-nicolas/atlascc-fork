@@ -504,7 +504,7 @@ class SimulatedExitWordTests(unittest.TestCase):
         bundle = root / 'bundle'; bundle.mkdir()
         window = dict(address=base + 0x10000, bytes=0x1000)
         (bundle / 'manifest.json').write_text(json.dumps(dict(runner=dict(record_tag='ATLAS'), deployment=dict(
-            window=window, allocations=[dict(window, name='scratch')], inputs=[], outputs=[], provider=dict(images=[])))))
+            window=window, allocations=[dict(window, name='scratch')], inputs=[], outputs=[], calls=[], provider=dict(images=[])))))
         board = ddr_sim.SimulatedBoard(root / 'board', bundle, 'synthetic-board',
                                        dict(address=base, bytes=ddr_region['capacity_bytes']))
         self.addCleanup(board.close)
