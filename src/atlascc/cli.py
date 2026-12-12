@@ -14,7 +14,7 @@ from .preflight import deployment_preflight
 
 def _deploy_command(args):
     out = deploy.deploy(export=args.export, out=args.out, jtag=args.jtag,
-                        allow_host_vector=args.allow_host_vector, runner_tools=tools())
+                        runner_tools=tools())
     if args.jtag:
         deployment_preflight(out)
     print(out)
@@ -33,7 +33,6 @@ def main(argv=None):
     dp.add_argument('export', metavar='EXPORT')
     dp.add_argument('-o', dest='out', metavar='OUT', required=True, help='fresh deployment directory')
     dp.add_argument('--jtag', action='store_true', help='place in scratchpad for JTAG (default: DDR)')
-    dp.add_argument('--allow-host-vector', action='store_true', help='allow host vector code without Saturn qualification')
     dp.set_defaults(run=_deploy_command)
     rp = commands.add_parser('run', help='run in Spike or on a board with a supported transport', allow_abbrev=False)
     rp.add_argument('out', metavar='OUT')

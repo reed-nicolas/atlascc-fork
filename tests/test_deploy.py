@@ -40,11 +40,10 @@ class DeployTests(unittest.TestCase):
     def test_cli_flags(self):
         args = ['deploy', str(self.export), '--jtag', '-o', str(self.out)]
         with patch.object(b, 'deploy') as deploy, patch.object(cli, 'deployment_preflight'), contextlib.redirect_stdout(io.StringIO()):
-            for flags in ([], ['--allow-host-vector']):
-                self.assertEqual(cli.main([*args, *flags]), 0)
-                deploy.assert_called_with(export=str(self.export), jtag=True, out=str(self.out),
-                                          allow_host_vector=bool(flags), runner_tools=cli.tools())
-        for removed in (['--precision-policy', 'policy.json'], ['--clock-mhz', '500'], ['--oot']):
+            self.assertEqual(cli.main(args), 0)
+            deploy.assert_called_once_with(export=str(self.export), jtag=True, out=str(self.out),
+                                           runner_tools=cli.tools())
+        for removed in (['--precision-policy', 'policy.json'], ['--clock-mhz', '500'], ['--oot'], ['--allow-host-vector']):
             with patch.object(b, 'deploy') as deploy, contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as result:
                 cli.main([*args, *removed])
             self.assertEqual(result.exception.code, 2)
@@ -73,7 +72,7 @@ class DeployTests(unittest.TestCase):
 
     def test_public_cli_help(self):
         for args, expected in ((['--help'], ('deploy', 'run')),
-                               (['deploy', '--help'], ('-o OUT', '--jtag', '--allow-host-vector')),
+                               (['deploy', '--help'], ('-o OUT', '--jtag')),
                                (['run', '--help'], ('--simulate',))):
             with self.subTest(args=args), contextlib.redirect_stdout(io.StringIO()) as output:
                 with self.assertRaises(SystemExit) as result:
@@ -81,7 +80,7 @@ class DeployTests(unittest.TestCase):
                 self.assertEqual(result.exception.code, 0)
                 for option in expected:
                     self.assertIn(option, output.getvalue())
-                for option in ('--oot', '--dry-run', '--negative', '--serial', '--inputs', '--reference'):
+                for option in ('--oot', '--dry-run', '--negative', '--serial', '--inputs', '--reference', '--allow-host-vector'):
                     self.assertNotIn(option, output.getvalue())
 
     def test_cli_run_flags(self):
