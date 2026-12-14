@@ -4,7 +4,7 @@ The atlascc flow goes from [atlas-torchao](https://github.com/ucb-ee290c/atlas-t
 
 ## Setup
 
-You need Linux x86-64 with Bash, Git, a package manager (conda, mamba, or micromamba), about 21 GB of disk space, and network access.
+You need Linux x86-64 with Bash, Git, a package manager (conda, mamba, or micromamba), about 22 GB of disk space, and network access.
 
 ```bash
 git clone https://github.com/ucb-bar/atlascc.git
@@ -41,6 +41,8 @@ For a live PCB run with OpenOCD and the board UART available:
 atlascc deploy out/k32-export -o out/k32-jtag --jtag
 atlascc run out/k32-jtag
 ```
+
+More examples, two MLPs, two MLPs around a host cumsum, a Llama attention layer, and a frozen TorchAO Linear, run from `sources/atlas-mlir` by atlas-mlir's [examples README](https://github.com/reed-nicolas/atlas-mlir/blob/wip/atlas-contracts/examples/README.md#setup).
 
 ## Your own kernel
 
