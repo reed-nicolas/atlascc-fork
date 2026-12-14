@@ -55,10 +55,20 @@ conda_pins=$(conda_fingerprint "$HERE")
 pins=$(recorded_pins "$HERE")
 build_pins=$(build_fingerprint "$HERE" /dev/stdin <<< "$pins")
 install_record=$(printf '%s\n' "$HERE" "$revision" "$conda_pins" "$build_pins")
+# penguin-perfmodel and the checker's library live in the checkout's ignored target folder, outside the install.
+penguin_ready() {
+  ( source "$base/${previous%/*}/env.sh" &&
+    "$ATLAS_MODEL_CHECKER_PYTHON" -I -c 'import sys, types; sys.path.insert(0, sys.argv[1]); import penguin_numerics
+penguin_numerics.subprocess = types.SimpleNamespace(run=lambda *args, **kwargs: sys.exit("not built"))
+penguin_numerics.library()' "$ATLAS_ROOT/python/atlas_mlir/exactness" ) > /dev/null 2>&1
+}
 if [[ -n $previous && $(cat "$base/$previous") = "$install_record" &&
       $(checkout_pins "$HERE") = "$pins" ]]; then
-  step "already installed at $base/${previous%/*}"
-  exit 0
+  if penguin_ready; then
+    step "already installed at $base/${previous%/*}"
+    exit 0
+  fi
+  step "penguin-perfmodel or its arithmetic library is missing or changed; rebuilding"
 fi
 
 P=$(mktemp -d "$base/install.XXXXXXXX")
