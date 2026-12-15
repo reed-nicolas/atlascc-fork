@@ -4,7 +4,9 @@ The atlascc flow goes from [atlas-torchao](https://github.com/ucb-ee290c/atlas-t
 
 ## Setup
 
-You need Linux x86-64 with Bash, Git, a package manager (conda, mamba, or micromamba), about 22 GB of disk space for setup and the examples, and network access. On bwrcix-1, an install used 16 GB right after setup, and an earlier walkthrough used 22,283 MB after the examples.
+You need Linux x86-64 with Bash, Git, a package manager (conda, mamba, or micromamba), about 22 GB of disk space, and network access.
+
+This branch pins compiler and Merlin revisions that need to be published before setup can fetch them from the configured URLs.
 
 ```bash
 git clone https://github.com/ucb-bar/atlascc.git
@@ -13,7 +15,7 @@ cd atlascc
 source ./activate   # put atlascc on your PATH
 ```
 
-Setup installs a CPU-only compiler stack from `locks/pip-compiler.txt`, tested with Torch 2.10.0+cpu and TorchAO 0.17.0. The standalone atlas-torchao pins Torch 2.11.0 and TorchAO 0.18.0. Setup installs atlas-torchao without its dependencies, so `pip check` fails on its unmet pins, and TorchAO skips its C++ extensions. Results with Torch 2.11.0 and TorchAO 0.18.0 are not measured.
+Keep the Torch and TorchAO versions installed by `./setup.sh`, even if `pip check` reports a conflict with atlas-torchao.
 
 ### On [BWRC machines](https://github.com/ucb-ee194-tapeout/chipyard-lab/blob/main/lab1/chipyardlab.md#tour-of-bwrc-compute)
 
@@ -27,7 +29,7 @@ source /bwrcq/scratch/reednicolas/atlascc/activate
 
 `atlascc deploy EXPORT -o OUT` compiles an export into a fresh directory. By default it places the program in DDR. Use `--jtag` to place it in on-chip scratchpad and load it over JTAG.
 
-Before linking the ELF, `deploy` checks the whole compiled program. The generated host C runs natively on the build machine, each Atlas launch runs in penguin-perfmodel (built with its RTL numerics), and the outputs must match, byte for byte, the exported device arithmetic evaluated independently from its atlas-torchao archive. That arithmetic includes the truncating BF16 bias add of an MXU1 Linear, so the framework's FX output can differ. No RTL run checks these images; claim hardware correctness only after RTL replay.
+Before linking the ELF, `deploy` checks the whole compiled program. The generated host C runs natively on the build machine, each Atlas launch runs in penguin-perfmodel, and the outputs must match, byte for byte, the exported FP8 model evaluated independently from its atlas-torchao archive.
 
 `atlascc run OUT --simulate` runs a deployment in simulation (Spike for the host, penguin-perfmodel for Atlas). Live PCB runs require a JTAG deployment, a declared OpenOCD build, and an accessible UART device. Set `NOV_OPENOCD` to the executable path. The runner expects the board UART at `/dev/serial/by-id/usb-FTDI_Dual_RS232-HS-if01-port0`.
 
@@ -44,8 +46,6 @@ atlascc deploy out/k32-export -o out/k32-jtag --jtag
 atlascc run out/k32-jtag
 ```
 
-More examples, two MLPs, two MLPs around a host cumsum, a Llama attention layer, and a frozen TorchAO Linear, run from `sources/atlas-mlir` by atlas-mlir's [examples README](https://github.com/reed-nicolas/atlas-mlir/blob/wip/atlas-contracts/examples/README.md#setup).
-
 ## Your own kernel
 
 For models already supported by atlas-torchao, use the [`atq` CLI](https://github.com/ucb-ee290c/atlas-torchao/pull/22).
@@ -60,17 +60,8 @@ atlascc run out/kernel --simulate
 
 ## Manual CI
 
-From a checkout on any BWRC machine, this check builds a fresh install, deploys K32 and K64 for DDR and K32 for JTAG through the penguin-perfmodel check, runs their ELFs in simulation (Spike and penguin-perfmodel), and runs the tests.
+From a checkout on any BWRC machine, this check builds a fresh install, deploys K32 and K64 for DDR and K32 for JTAG through the penguin-perfmodel check, and runs their ELFs in simulation (Spike and penguin-perfmodel).
 
 ```bash
 scripts/ci.sh /absolute/new/folder
 ```
-
-To include the relocated OpenOCD test, which is skipped otherwise, install the pinned OpenOCD with conda and pass its path. Use conda here: mamba leaves out the relocation records the OpenOCD check reads.
-
-```bash
-conda create -y -p /absolute/openocd -c conda-forge --override-channels 'openocd=0.12.0=h6376dc9_0'
-ATLAS_TEST_OPENOCD_RELOCATED=/absolute/openocd/bin/openocd scripts/ci.sh /absolute/new/folder
-```
-
-On bwrcix-1 with that fixture, every step passed: setup, the three deployments and their simulations, and all 124 tests.
