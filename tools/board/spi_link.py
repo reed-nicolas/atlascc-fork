@@ -11,7 +11,7 @@ def identity(cfg):
     # Linux USB interface 01 is PyFtdi interface 2 (channel B).
     name = cfg['usb_path']
     hz = cfg['clock_hz']
-    if (cfg['confirmed'] is not True or cfg['interface'] != 2
+    if (cfg['confirmed'] is not True or type(cfg['interface']) is not int or cfg['interface'] != 2
             or not re.fullmatch(r'[1-9][0-9]*-[1-9][0-9]*(?:\.[1-9][0-9]*)*', name)
             or not re.fullmatch(r'[A-Za-z0-9_.-]+', cfg['serial'])
             or type(hz) is not int or not 0 < hz <= 30000000
@@ -51,6 +51,12 @@ def connect(cfg):
             TSI.__init__(self)
             self.spi = port
 
+        def _read_bytes(self, addr, size):
+            try:
+                return super()._read_bytes(addr, size)
+            except ValueError as exc:
+                raise ValueError(f'invalid SPI response at {addr:#x}, check 0x88 marker') from exc
+
     devices = [d for d in find(find_all=True, idVendor=0x403, idProduct=0x6010)
                if (d.bus, d.address, d.port_numbers) == location]
     if len(devices) != 1:
@@ -64,10 +70,12 @@ def connect(cfg):
         hz = cfg['clock_hz']
         controller = SpiController()
         try:
-            controller.configure(device, interface=2, frequency=hz)
+            controller.configure(device, interface=2, frequency=hz, latency=1)
+            if controller.ftdi.get_latency_timer() != 1:
+                raise ValueError('SPI latency timer did not read back 1 ms')
             if controller.frequency != hz:
                 raise ValueError(f'FTDI cannot generate the confirmed {hz} Hz exactly')
-            print('SPI', spi_pin.REVISION, cfg['usb_path'], 'channel B, Hz', hz, flush=True)
+            print('SPI', spi_pin.REVISION, cfg['usb_path'], 'channel B, latency 1 ms, Hz', hz, flush=True)
             yield BoardSPI(controller.get_port(cs=0, freq=hz, mode=0))
         finally:
             controller.close()
