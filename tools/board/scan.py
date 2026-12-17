@@ -48,6 +48,20 @@ def offset(rows, address, size, execute=False):
     return matches[0]
 
 
+def check_interrupt_immediates(code):
+    # 5f8095e checks register writes. Also catch CSRRWI/CSRRSI setting xIE.
+    status = {0x300: ('mstatus', 8), 0x100: ('sstatus', 2), 0x200: ('vsstatus', 2)}
+    for start, data in code:
+        halves = dict(link._section_halfwords(start, data))
+        pc = start
+        while pc < start + len(data):
+            length, word = link._instruction_at(halves, pc)  # already checked by _scalar_section_check
+            if word & 0x707f in (0x5073, 0x6073) and word >> 20 in status:
+                name, mask = status[word >> 20]
+                require(not (word >> 15 & mask), f'{name} immediate enables interrupts at {pc:#x}')
+            pc += length
+
+
 def scan(path):
     path = checked(path)
     raw = path.read_bytes()
@@ -64,6 +78,7 @@ def scan(path):
                          check=True, capture_output=True, text=True).stdout
     link._core_errata_check(dis, code)
     link._scalar_section_check(code, entry=entry)
+    check_interrupt_immediates(code)
     require(not re.search(r'\bcsr\w*\b.*(?:0x401|\b1025\b)', dis), 'unsupported CSR 0x401')
     images = []
     for name, (address, size, _) in symbols.items():
@@ -88,6 +103,8 @@ def controls(path, scratch):
         ('OP-V', 0x802190d7), ('OP-V', 0x4c2010d7), ('OP-V', 0x062190d7),
         ('OP-V', 0x4a2090d7), ('OP-V', 0x622190d7),
         # Shuttle PR 24, enable interrupts then divide/sqrt.
+        ('mstatus immediate', 0x30046073, 0x183170d3), ('mstatus immediate', 0x30045073, 0x5a0170d3),
+        ('sstatus immediate', 0x10016073, 0x183170d3), ('vsstatus immediate', 0x20015073, 0x5a0170d3),
         ('mie write', 0x30409073, 0x183170d3), ('mie write', 0x30409073, 0x5a0170d3),
         ('vector load', 0x02000007), ('vector store', 0x02007027),
         ('mie write', 0x30409073), ('mie write', 0x3040a073),
