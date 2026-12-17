@@ -1,4 +1,5 @@
 """Offline SPI identity, protocol and transport guard regressions."""
+from array import array
 import json
 import runpy
 import signal
@@ -19,12 +20,24 @@ ATTR = dict(busnum='1', devnum='7', idVendor='0403', idProduct='6010',
             product='SophiaLake Bringup Platform', serial='D537BD', bInterfaceNumber='01')
 
 
+def usb_device():
+    device = Mock(bus=1, address=7, port_numbers=(2, 3), product=ATTR['product'],
+                  serial_number=CFG['serial'], iProduct=1, iSerialNumber=2)
+    device.get_active_configuration.return_value = {(1, 0): Mock(bInterfaceNumber=1)}
+
+    def descriptor(wValue, **kwargs):
+        data = {0x300: b'\x09\x04', 0x301: device.product.encode('utf-16-le'),
+                0x302: device.serial_number.encode('utf-16-le')}[wValue]
+        return array('B', bytes([len(data)+2, 3]) + data)
+
+    device.ctrl_transfer.side_effect = descriptor
+    return device
+
+
 class SPITests(unittest.TestCase):
     def setUp(self):
         self.attrs = dict(ATTR)
-        self.usb = Mock(bus=1, address=7, port_numbers=(2, 3), product=ATTR['product'],
-                        idVendor=0x403, idProduct=0x6010, serial_number=CFG['serial'])
-        self.usb.get_active_configuration.return_value = {(1, 0): Mock(bInterfaceNumber=1)}
+        self.usb = usb_device()
         for target, result in [('usb.core.find', [self.usb]), ('usb.util.dispose_resources', None),
                                ('pyftdi.spi.SpiController', Mock(frequency=10000000))]:
             mock = patch(target, return_value=result)
@@ -61,6 +74,29 @@ class SPITests(unittest.TestCase):
         with tempfile.TemporaryFile(dir='tmp') as log, patch('bench.run_loader', lambda args: time.sleep(10)):
             with self.assertRaisesRegex(TimeoutError, 'SPI loader wall timeout'):
                 bench.bounded_spi([], .1, log, time.sleep)
+
+    def test_descriptor_timeout(self):
+        from usb.core import Device, USBTimeoutError
+
+        class DeviceProbe:
+            # Use PyUSB's actual properties, including its USBError handling.
+            product, langids = Device.product, Device.langids
+            _product = _langids = None
+            bus, address, port_numbers, iProduct = 1, 7, (2, 3), 1
+            ctrl_transfer = Mock(side_effect=USBTimeoutError('injected descriptor stall'))
+
+        elf = Path('images/two_mlp/positive.elf')
+        args = [json.dumps(CFG), elf, bench.digest(elf.read_bytes()), '10', '10',
+                bench.digest(elf.with_name('manifest.json').read_bytes()), 'spi_tsi']
+        old = signal.getsignal(signal.SIGALRM)
+        try:
+            with patch('usb.core.find', return_value=[DeviceProbe()]), self.assertRaises(SystemExit) as result:
+                tsi.run_loader(args)
+            self.assertEqual(result.exception.code, 81)
+            self.controller.return_value.configure.assert_not_called()
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, old)
 
     def test_misdirected(self):
         for key, value in [('product', 'Dual RS232-HS'), ('serial', 'OTHER'), ('idProduct', '6011'),

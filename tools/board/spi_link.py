@@ -35,8 +35,8 @@ def connect(cfg):
     location = identity(cfg)
     if version('pyftdi') != '0.56.0' or version('pyusb') != '1.3.1':
         raise ValueError('wrong SPI USB dependencies')
-    from usb.core import find
-    from usb.util import dispose_resources
+    from usb.core import find, USBTimeoutError
+    from usb.util import dispose_resources, get_langids, get_string
     from pyftdi.spi import SpiController
     import doihead_tsi
     root, = set(doihead_tsi.__path__)
@@ -63,9 +63,20 @@ def connect(cfg):
         raise ValueError('missing or ambiguous FPGA USB device')
     device, = devices
     try:
-        if (identity(cfg) != location or device.product.replace(' ', '_') != 'SophiaLake_Bringup_Platform'
-                or device.serial_number != cfg['serial']
-                or device.get_active_configuration()[(1, 0)].bInterfaceNumber != 1):
+        if identity(cfg) != location:
+            raise ValueError('FPGA USB location changed')
+        try:
+            # Device.langids swallows USBError, including USBTimeoutError.
+            languages = get_langids(device)
+            if not languages:
+                raise ValueError('no FPGA USB string languages')
+            product = get_string(device, device.iProduct, languages[0])
+            serial = get_string(device, device.iSerialNumber, languages[0])
+            interface = device.get_active_configuration()[(1, 0)].bInterfaceNumber
+        except USBTimeoutError as exc:
+            raise TimeoutError('FPGA USB descriptor read timed out') from exc
+        if (not product or product.replace(' ', '_') != 'SophiaLake_Bringup_Platform'
+                or serial != cfg['serial'] or interface != 1):
             raise ValueError('stale or misdirected FPGA USB device')
         hz = cfg['clock_hz']
         controller = SpiController()

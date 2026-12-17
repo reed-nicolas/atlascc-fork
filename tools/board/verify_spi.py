@@ -8,11 +8,11 @@ from functools import partial
 import sys
 import tempfile
 import time
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import bench
 import tsi
-from test_spi import CFG
+from test_spi import CFG, usb_device
 
 
 def exchanges(root, arm, m, console, boot):
@@ -41,9 +41,7 @@ def child(console, fault, args):
     cfg = json.loads(args[0])
     assert args[-1] == 'spi_tsi'
     script = exchanges(elf.parent, elf.stem, m, console, cfg['boot'])
-    device = Mock(bus=1, address=7, port_numbers=(2, 3), product='SophiaLake Bringup Platform',
-                  serial_number=CFG['serial'])
-    device.get_active_configuration.return_value = {(1, 0): Mock(bInterfaceNumber=1)}
+    device = usb_device()
     totals = {'write': 0, 'verify': 0}
 
     class EmulatedFTDI(Ftdi):
