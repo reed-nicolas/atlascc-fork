@@ -41,7 +41,7 @@ class TransportTests(unittest.TestCase):
         for fpga, product, serial in [(False, 'Dual RS232-HS', ''), (True, 'SophiaLake Bringup Platform', 'D537BD')]:
             name = '/dev/serial/by-id/usb-FTDI_' + product.replace(' ', '_')
             name += ('_' + serial if serial else '') + '-if01-port0'
-            attrs = dict(dev='188:7', bInterfaceNumber='01', product=product,
+            attrs = dict(busnum='1', devnum='4', dev='188:7', bInterfaceNumber='01', product=product,
                          idVendor='0403', idProduct='6010', serial=serial)
 
             def read(path):
@@ -51,7 +51,7 @@ class TransportTests(unittest.TestCase):
 
             with patch('os.readlink', return_value='../../ttyUSB7'), patch.object(Path, 'is_symlink', return_value=False), \
                     patch.object(Path, 'stat', return_value=Mock(st_mode=0o020600, st_rdev=os.makedev(188, 7))), \
-                    patch.object(Path, 'read_text', read):
+                    patch.object(Path, 'read_text', read), patch.object(Path, 'iterdir', return_value=[Path('1-3')]):
                 self.assertEqual(tsi.port(name, fpga), '/dev/ttyUSB7')
                 for key, bad in [('bInterfaceNumber', '00'), ('product', 'Wrong product'),
                                  ('dev', '188:8'), ('idVendor', '1234'), ('idProduct', '1234'),
@@ -63,6 +63,22 @@ class TransportTests(unittest.TestCase):
                 with patch.object(Path, 'read_text', side_effect=FileNotFoundError):
                     with self.assertRaises(OSError):
                         tsi.port(name, fpga)
+
+    def test_ambiguous_soc(self):
+        name = '/dev/serial/by-id/usb-FTDI_Dual_RS232-HS-if01-port0'
+        attrs = dict(busnum='1', devnum='4', dev='188:7', bInterfaceNumber='01',
+                     product='Dual RS232-HS', idVendor='0403', idProduct='6010', serial='')
+
+        def read(p):
+            return '5' if p.name == 'devnum' and p.parent.name == '1-4' else attrs[p.name]
+
+        with patch('os.readlink', return_value='../../ttyUSB7'), patch.object(Path, 'is_symlink', return_value=False), \
+                patch.object(Path, 'stat', return_value=Mock(st_mode=0o020600, st_rdev=os.makedev(188, 7))), \
+                patch.object(Path, 'read_text', read):
+            for nodes in (['1-3','1-4'], ['1-4'], []):
+                with self.subTest(nodes=nodes), patch.object(Path, 'iterdir', return_value=list(map(Path,nodes))):
+                    with self.assertRaisesRegex(ValueError, 'ambiguous'):
+                        tsi.port(name, False)
 
     def test_aliased_segments(self):
         link = Mock()
