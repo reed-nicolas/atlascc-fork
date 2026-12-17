@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 import select
+import termios
 from tsi import output_seconds, run_loader, TIMEOUT_PHASES, port, estimate, spi_estimate
 
 MODEL = '6184baa9c659e76b5cc6c053dfd2dac0b04f77b9'
@@ -235,9 +236,11 @@ def live(root, m, arm, profile, logdir):
         uart.close()
 
 
-def confirm_reset(seconds=120):
+def confirm_reset(seconds=120, arm=''):
     require(sys.stdin.isatty(), 'reset unconfirmed')
     fd = sys.stdin.fileno()
+    termios.tcflush(fd, termios.TCIFLUSH)
+    print(arm, 'Reset to fresh ROM wait per board procedure, then type READY within 120 s.', flush=True)
     deadline = time.monotonic() + seconds
     blocking = os.get_blocking(fd)
     os.set_blocking(fd, False)
@@ -283,8 +286,7 @@ def main():
     results = {}
     for arm in ARMS:
         if profile and m['transport'] == 'uart_tsi':
-            print(arm, 'Reset to fresh ROM wait per board procedure, then type READY within 120 s.', flush=True)
-            confirm_reset()
+            confirm_reset(arm=arm)
         if profile:
             data = live(root, m, arm, profile, logdir)
         else:

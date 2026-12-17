@@ -14,6 +14,18 @@ import bench
 
 
 class ConsoleTests(unittest.TestCase):
+    def test_stale_ready(self):
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        with os.fdopen(slave) as terminal, patch('sys.stdin', terminal):
+            os.write(master, b'READY\nREADY\n')
+            with self.assertRaisesRegex(ValueError, 'reset unconfirmed'):
+                bench.confirm_reset(.05)
+            with patch('builtins.print', side_effect=lambda *a, **kw: os.write(master, b'READY\nREADY\n')):
+                bench.confirm_reset(.1)
+            with self.assertRaisesRegex(ValueError, 'reset unconfirmed'):
+                bench.confirm_reset(.05)
+
     def capture(self, name, link, **changes):
         root = Path('images', name).absolute()
         m = json.loads((root/'manifest.json').read_bytes())
@@ -53,12 +65,12 @@ class ConsoleTests(unittest.TestCase):
         self.addCleanup(os.close, master)
         with os.fdopen(slave) as terminal, patch('sys.stdin', terminal):
             tty.setraw(slave)
-            os.write(master, b'REA')
-            with self.assertRaisesRegex(ValueError, 'reset unconfirmed'):
+            with patch('builtins.print', side_effect=lambda *a, **kw: os.write(master, b'REA')), \
+                    self.assertRaisesRegex(ValueError, 'reset unconfirmed'):
                 bench.confirm_reset(.05)
             self.assertTrue(os.get_blocking(slave))
-            os.write(master, b'READY\n')
-            bench.confirm_reset(.1)
+            with patch('builtins.print', side_effect=lambda *a, **kw: os.write(master, b'READY\n')):
+                bench.confirm_reset(.1)
 
     def test_console_during_loader(self):
         root = Path('images/two_mlp').absolute()
