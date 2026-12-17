@@ -177,6 +177,21 @@ def live(root, m, arm, profile, logdir):
         uart.close()
 
 
+def confirm_reset(seconds=120):
+    require(sys.stdin.isatty(), 'reset unconfirmed')
+    fd = sys.stdin.fileno()
+    deadline = time.monotonic() + seconds
+    blocking = os.get_blocking(fd)
+    os.set_blocking(fd, False)
+    try:
+        for expected in b'READY\n':
+            left = deadline - time.monotonic()
+            require(left > 0 and select.select([fd], [], [], left)[0], 'reset unconfirmed')
+            require(os.read(fd, 1) == bytes([expected]), 'reset unconfirmed')
+    finally:
+        os.set_blocking(fd, blocking)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('case')
@@ -211,8 +226,7 @@ def main():
     for arm in ARMS:
         if profile and m['transport'] == 'uart_tsi':
             print(arm, 'Reset to fresh ROM wait per board procedure, then type READY within 120 s.', flush=True)
-            require(sys.stdin.isatty() and select.select([sys.stdin], [], [], 120)[0] and
-                    sys.stdin.readline().strip() == 'READY', 'reset unconfirmed')
+            confirm_reset()
         if profile:
             data = live(root, m, arm, profile, logdir)
         else:
