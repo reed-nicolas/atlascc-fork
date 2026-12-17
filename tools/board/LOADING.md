@@ -2,24 +2,28 @@
 
 **READ** Nicolas's Dec 16 bring-up update supersedes the Dec 1 stuck-bit handover. Serial TL and chip DRAM access work on A2 and A3. Emma supplies Friday's bitstream. No Friday bitstream, clock, port, or silicon result has been verified in this lane.
 
-## Nicolas can forward these four questions to Emma
+## Four questions for Emma
 
-1. Can you provide a UART-TSI bitstream (SophiaLake FPGA FTDI if01, 921,600 baud) or, if Friday uses SPI, a qualified SPI TSI host client and procedure including the FPGA USB serial, MPSSE channel, SCK and boot sequence?
+1. Does the Atlas build use UART-TSI at 921,600 baud or FTDI SPI TSI? The runner supports both offline. Please confirm the FPGA FTDI serial, interface and, for SPI, SCK in Hz and CS. Does ROM require writing the entry to 0x1000 before hart0 MSIP, or MSIP alone?
 2. Which bitstream path, SHA-256 and Chipyard config/build revision should we use for Atlas A2/A3 on Puffin?
 3. What is the serial-TL clock for this build?
 4. How large is DRAM from 0x80000000 and which addresses are reserved?
 
-**DDR decision** George main selects FTDI SPI TSI. This lane has no SPI TSI loader in the runner. If Emma confirms SPI, stop DDR work until the client and procedure are qualified. The optional on-chip JTAG smoke can proceed only with confirmed Puffin wiring and GO.
+**DDR decision** Set `ddr_transport` in board.json from Emma's answer. Use `uart_tsi` for the recorded FPGA UART link or `spi_tsi` for George's FTDI SPI link. Neither is verified on Friday's hardware. Both use the FPGA FT2232H channel B and a separate SoC UART0. Stop on any other wiring, ambiguous identity, unsupported clock, alias or timeout. Keep USB connections fixed. Do not run FTDI probes against JTAG.
 
-## SPI candidate • READ only
+## SPI TSI • READ and emulated offline
 
 [George main](https://github.com/naichenzhao/george/blob/main/fpga/src/main/scala/SophiaLake/Configs.scala#L105-L112) selects WithSophiaLakeFTDISPITSI and WithSPITSIClient with both UART mixins commented out. Its [binder](https://github.com/naichenzhao/george/blob/main/fpga/src/main/scala/SophiaLake/HarnessBinders.scala#L434-L453) maps SCK/MOSI/MISO/CSn to T21/U21/V22/AB20. The 30 MHz timing constraint does not establish a working clock. George pins [doihead/testchipip 0e910ea](https://github.com/doihead/testchipip/blob/0e910ea4c5ebd2e0392c33774e21f87bd8bd3688/src/main/scala/tsi/PeripherySPITSI.scala) with SPIToSerial and TSIToTileLink in the FPGA.
 
-Found [doihead/pyuartsi spitsi-refactor 4a5b8dd](https://github.com/doihead/pyuartsi/blob/4a5b8dd60cfee75026ae3f226e989e8395a25e6b/pyuartsi/spi_tsi.py). Its [CLI](https://github.com/doihead/pyuartsi/blob/4a5b8dd60cfee75026ae3f226e989e8395a25e6b/pyuartsi/__main__.py) has `--list_spi` and `--spi --spi_url URL --spi_freq HZ`. PyFtdi uses MPSSE, CS0, mode 0 and defaults to 10 MHz. **Do not use the default ftdi:///1.** The Nov 17 survey line 113 suggests FPGA FT2232H channel B ([PyFtdi interface /2](https://eblot.github.io/pyftdi/urlscheme.html)), subject to Emma confirming the serial-specific URL and clock. Neither adapter's channel A is available for this experiment.
+The runner uses [doihead/pyuartsi spitsi-refactor 4a5b8dd](https://github.com/doihead/pyuartsi/blob/4a5b8dd60cfee75026ae3f226e989e8395a25e6b/pyuartsi/spi_tsi.py) in a separate namespace. spi_pin.py locks the two original sources and MIT license by SHA-256. It uses the fork's packet codec with PyFtdi 0.56.0, MSB first, mode 0, CS0. **Never use the fork's default ftdi:///1.** The Nov 17 survey line 113 suggests FPGA FT2232H channel B, [PyFtdi interface 2](https://eblot.github.io/pyftdi/urlscheme.html), Linux if01. Both adapters' channel A ports are reserved for JTAG.
 
-The Python SPITSI class inherits the four methods used by program and finish. It recognizes the [RTL 0x88 marker](https://github.com/doihead/testchipip/blob/0e910ea4c5ebd2e0392c33774e21f87bd8bd3688/src/main/scala/spi/SPIToSerial.scala#L95). A future adapter needs separate USB identity checks, PyFtdi dependencies, timeouts, shutdown and transfer budgets. The fork CLI skips the 0x1000 boot write. Confirm that sequence and qualify sustained writes, readback, hart start and UART before use. This client is absent from the pinned wheel and bundle.
+Obtain the exact physical USB path from the operator's cable map and `lsusb -t`. For example, bus 1, port 2, downstream port 3 is `1-2.3`. Check the FPGA label against the product and serial at that node before entering them in the SPI profile. The runner checks sysfs VID:PID 0403:6010, product, serial, interface and bus. It matches that device's full port chain and address in PyUSB, rechecks the physical identity and descriptors, then configures only that device's channel B. The SCK must be exactly realizable and the latency timer must read back 1 ms. [PyFtdi installation](https://eblot.github.io/pyftdi/installation.html) describes the native libusb and udev prerequisites. Obtain lab-approved read/write access for the FPGA adapter. Keep Vivado and serial tools off the adapter while SPI is active.
 
-## Recorded path
+For SPI set `spi_tsi.boot` only after Emma confirms the sequence. `entry_msip` writes the 64-bit entry 0x80000000 at 0x1000 then 1 at 0x02000000. `msip_only` skips the first write as in the [fork CLI](https://github.com/doihead/pyuartsi/blob/4a5b8dd60cfee75026ae3f226e989e8395a25e6b/pyuartsi/__main__.py). UART uses entry_msip. Both transports write all physical PT_LOADs including zero fill and verify every segment before starting. Each arm requires a clean reset to ROM wait, tohost=1, the predicted DDR hashes and a complete matching UART0 transcript.
+
+**MEASURED offline** verify_spi.py runs the fork and PyFtdi through the loader against an emulated MPSSE device and a PTY replaying Spike UART. It checks commands, payloads, the [RTL 0x88 marker](https://github.com/doihead/testchipip/blob/0e910ea4c5ebd2e0392c33774e21f87bd8bd3688/src/main/scala/spi/SPIToSerial.scala#L95), boot writes and wire counts. USB access, electrical timing, FIFO behavior, reset, ROM and actual throughput require the bench. Confirm scratch patterns and a chip DDR hello with the board team before enabling live runs.
+
+## Recorded UART path only
 
 **MEASURED by the Nov 10 bench team** FPGA-side DRAM write and read. Host pyuartsi → FPGA FTDI if01 UART-TSI → SophiaLake TSI-to-TileLink bridge → FPGA-owned DRAM at 0x80000000. The chip reaches it over serial TL. The plan and atlascc use “spi” for DDR placement. The actual recorded transport is UART. The SoC FTDI if01 carries UART0 separately. **Never open SoC if00 as a serial port.** It is chip JTAG.
 
