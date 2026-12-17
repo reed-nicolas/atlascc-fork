@@ -83,12 +83,12 @@ def main(name):
             passed.append(True)
 
         actual = bench.bounded
-        def substitute_usb(argv, timeout, stream):
+        def substitute_usb(argv, timeout, stream, pump):
             # Replace only udev lookup in the isolated process. Real pyserial, TSI and ELF parser.
             fixture = ('import sys,tsi; tsi.port=lambda name,fpga:sys.argv[1]; tsi.load(*sys.argv[2:])')
             env_path = str(Path(__file__).absolute().parent)
             with patch.dict(os.environ, PYTHONPATH=env_path+os.pathsep+os.environ.get('PYTHONPATH','')):
-                actual([sys.executable,'-B','-c',fixture,os.ttyname(board), *argv[3:]],min(timeout,180),stream)
+                actual([sys.executable,'-B','-c',fixture,os.ttyname(board), *argv[3:]],min(timeout,180),stream,pump)
 
         link = Mock()
         link.read_bytes.return_value = b'BAD!'

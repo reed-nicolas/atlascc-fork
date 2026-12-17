@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 import select
-from tsi import port, estimate
+from tsi import TIMEOUT_PHASES, port, estimate
 
 MODEL = '6184baa9c659e76b5cc6c053dfd2dac0b04f77b9'
 ARMS = {'positive': 'EXACT', 'negative': 'MISMATCH'}
@@ -109,11 +109,17 @@ def parse(m, arm, raw, simulation=False):
     return dict(verdict=ARMS[arm], atlas_cycles=cycles, atlas_retired=retired, host_rdcycle=host, launches=launches)
 
 
-def bounded(argv, timeout, log):
+def bounded(argv, timeout, log, pump=None):
     proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                             start_new_session=True)
     try:
-        require(proc.wait(timeout=timeout) == 0, 'load/start failed, see loader log')
+        deadline = time.monotonic() + timeout
+        while pump and proc.poll() is None:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError('loader wall timeout')
+            pump(min(.05, left))
+        code = proc.wait(timeout=max(0, deadline - time.monotonic()))
     except BaseException:
         try:
             os.killpg(proc.pid, signal.SIGKILL)
@@ -121,6 +127,9 @@ def bounded(argv, timeout, log):
             pass
         proc.wait(timeout=5)
         raise
+    if code in TIMEOUT_PHASES:
+        raise TimeoutError(TIMEOUT_PHASES[code] + ' timeout, see loader log')
+    require(code == 0, 'loader failed, see loader log')
 
 
 def live(root, m, arm, profile, logdir):
@@ -160,19 +169,20 @@ def live(root, m, arm, profile, logdir):
     uart = UART(str(uart_path), baud)
     try:
         uart.clear()
-        with (logdir/(arm+'.loader')).open('xb') as stream:
+        with (logdir/(arm+'.loader')).open('xb') as stream, (logdir/(arm+'.uart')).open('xb') as transcript:
             require(digest(elf.read_bytes()) == m['files'][arm+'.elf'], 'ELF changed before load')
             try:
-                bounded(command, budget, stream)
+                bounded(command, budget, stream, lambda left: uart.receive(left, transcript))
             except BaseException:
-                with (logdir/(arm+'.uart')).open('xb') as partial:
-                    try:
-                        uart.records(.15, partial)
-                    except (OSError, ValueError):
+                # Preserve any bytes still queued at failure without masking the loader error.
+                try:
+                    end = time.monotonic() + .15
+                    while (left := end - time.monotonic()) > 0 and uart.receive(left, transcript):
                         pass
+                except (OSError, ValueError):
+                    pass
                 raise
-        with (logdir/(arm+'.uart')).open('xb') as stream:
-            return uart.records(run_seconds if link == 'jtag' else min(2, run_seconds), stream)
+            return uart.records(run_seconds if link == 'jtag' else min(2, run_seconds), transcript)
     finally:
         uart.close()
 

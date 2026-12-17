@@ -9,6 +9,17 @@ from pathlib import Path
 from importlib.metadata import version
 
 
+TIMEOUT_PHASES = {81: 'load', 82: 'execution', 83: 'DDR output'}
+
+
+def arm_timer(code, seconds):
+    def expired(*_):
+        print(TIMEOUT_PHASES[code] + ' timeout', file=sys.stderr, flush=True)
+        raise SystemExit(code)
+    signal.signal(signal.SIGALRM, expired)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+
+
 def port(name, fpga):
     product = r'[\w.-]*SophiaLake_Bringup_Platform[\w.-]*' if fpga else r'FTDI_Dual_RS232-HS[\w.-]*'
     if (re.search(r'hammer|vlsi|tstech16[ci]|-if00', name, re.I)
@@ -85,12 +96,12 @@ def finish(tsi, m, arm, seconds):
         if value:
             if value != 1:
                 raise ValueError(f'bad tohost {value:#x}')
-            signal.setitimer(signal.ITIMER_REAL, 10 + sum(r['bytes'] for r in m['outputs'])/15000)
+            arm_timer(83, 10 + sum(r['bytes'] for r in m['outputs'])/15000)
             print('tohost=1', flush=True)
             break
         time.sleep(.02)
     else:
-        raise TimeoutError('no tohost exit')
+        raise TimeoutError('execution timeout waiting for tohost')
     for row in m['outputs']:
         h = hashlib.sha256()
         for i in range(0, row['bytes'], 1024):
@@ -122,14 +133,14 @@ def load(name, filename, expected, load_seconds, run_seconds, manifest_sha):
     m = json.loads(encoded)
     require(image.header.e_entry == m['entry'] == 0x80000000 and rows == m['loads']
             and estimate(rows) == m['uart_tsi'], 'PT_LOAD mismatch')
-    signal.alarm(int(load_seconds))
+    arm_timer(81, float(load_seconds))
     tsi = UARTTSI(port(name, True), 921600)
     serial = tsi.ser.ser
     try:
         serial.timeout = serial.write_timeout = 5
         program(tsi, raw, rows)
         serial.flush()
-        signal.setitimer(signal.ITIMER_REAL, float(run_seconds))
+        arm_timer(82, float(run_seconds))
         print('hart0 MSIP sent', flush=True)
         finish(tsi, m, elf.stem, float(run_seconds))
         signal.alarm(0)
