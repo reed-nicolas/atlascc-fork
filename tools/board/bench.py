@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""Validate a sealed pair, replay its captured simulation, or run with an approved board profile."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import time
+
+MODEL = '6184baa9c659e76b5cc6c053dfd2dac0b04f77b9'
+ARMS = {'positive': 'EXACT', 'negative': 'MISMATCH'}
+DENIED = re.compile('hammer|vlsi|tstech16[ci]', re.I)
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def path(value):
+    p = Path(value).absolute()
+    require(not DENIED.search(str(p)) and '..' not in p.parts, 'restricted or relative parent path')
+    for part in reversed([p, *p.parents]):
+        require(not part.is_symlink(), 'symlink refused')
+    return p
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def validate(root, m):
+    require(m['revisions']['ATLAS_PENGUIN_ROOT'] == MODEL and
+            m['transport'] in ('spi', 'jtag'), 'unsupported model or transport')
+    for name, sha in m['files'].items():
+        require(re.fullmatch(r'[\w.-]+', name) and digest(path(root/name).read_bytes()) == sha, 'changed '+name)
+    essential = {'positive.elf', 'negative.elf', 'check.json'}
+    essential.update(['loader.json', 'soc.json'] if m['transport'] == 'spi' else ['atlas-soc.cfg'])
+    require(essential <= m['files'].keys(), 'missing package files')
+    check = json.loads((root/'check.json').read_bytes())
+    require(check['model_revision'] == MODEL and check['byte_flip'] == m['flip'], 'wrong qualification')
+    spi = m['transport'] == 'spi'
+    lo, hi = (0x80000000, 0xc0000000) if spi else (0x8000000, 0x8010000)
+    require(m['entry'] == lo and m['placement'] == ('oot_fixed_window' if spi else 'onchip'), 'wrong placement')
+    window = m['window']
+    require(window['address'] == (0x90000000 if spi else 0x200c0000), 'unexpected window')
+    end = window['address'] + window['bytes']
+    require(end <= (hi if spi else 0x20180000), 'window overflow')
+    for addr, start, size, length, flags in m['loads']:
+        require(0 <= size <= length and (lo <= addr < addr+length <= min(hi, window['address'])
+                or window['address'] <= addr < addr+length <= end), 'ELF exceeds board capacity')
+    require(0 < m['timeout_cycles'] <= 12000000000, 'invalid cycle timeout')
+    require(0 < m['max_polls'] <= 10000000, 'invalid poll bound')
+    flip = m['flip']
+    off = m['flip_offset']
+    require([s+flip['address']-a for a, s, n, _, _ in m['loads'] if a <= flip['address'] < a+n] == [off],
+            'input byte outside load')
+    original = bytearray((root/'positive.elf').read_bytes())
+    require(original[off] == flip['before_byte'] != flip['after_byte'], 'wrong mutation')
+    original[off] = flip['after_byte']
+    require(digest(original) == m['files']['negative.elf'], 'negative ELF differs beyond declared input')
+    for arm, verdict in ARMS.items():
+        c, arm_info = check[arm], m['arms'][arm]
+        require(c['result'] == verdict and c['run_status'] == c['bind_status'] == 0 and
+                c['launch_count'] == arm_info['launches'] > 0, 'unexecuted arm')
+        require(len(c['outputs']) == len(m['outputs']) > 0, 'empty or missing output')
+        for actual, row in zip(c['outputs'], m['outputs']):
+            idx = row['index']
+            require(row['id'] == actual['name'] and actual['sha256'] == arm_info['hashes'][row['id']]
+                    == m['files'][f'{arm}-{idx}.bin'] and actual['expected_sha256'] == m['files'][f'positive-{idx}.bin'],
+                    'output differs from qualification')
+    require(m['arms']['positive']['hashes'] != m['arms']['negative']['hashes'], 'mutation is silent')
+
+
+def parse(m, arm, raw, simulation=False):
+    lines = raw.replace(b'\r\n', b'\n').decode('ascii').split('\n')
+    require(len(lines) == 4 + len(m['outputs']) and lines[-2:] == ['ATLAS COMPLETE', ''], 'bad UART framing')
+    status = re.fullmatch(r'ATLAS STATUS 0 CYCLES ([0-9]+)', lines[0])
+    device = re.fullmatch(r'ATLAS DEVICE CYCLES ([0-9]+) RETIRED ([0-9]+) LAUNCHES ([0-9]+)', lines[1])
+    require(status and device, 'missing counters or failing status')
+    host = int(status[1])
+    cycles, retired, launches = map(int, device.groups())
+    expected = m['arms'][arm]
+    require(all(0 < n < 2**64 for n in (host, cycles, retired)) and launches == expected['launches'],
+            'invalid counters or incomplete execution')
+    if simulation:
+        require((cycles, retired) == (expected['cycles'], expected['retired']), 'Spike counters differ from Penguin')
+    for row, line in zip(m['outputs'], lines[2:-2]):
+        name = row['id']
+        require(line == f"ATLAS HASH {name} {row['role']} {expected['hashes'][name]}",
+                f'{arm} unexpected output {name}')
+    return dict(verdict=ARMS[arm], atlas_cycles=cycles, atlas_retired=retired, host_rdcycle=host, launches=launches)
+
+
+def bounded(argv, timeout, log):
+    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                            start_new_session=True)
+    try:
+        require(proc.wait(timeout=timeout) == 0, 'load/start failed, see loader log')
+    except BaseException:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.wait(timeout=5)
+        raise
+
+
+def live(root, m, arm, profile, logdir):
+    from uart import UART
+    link = m['transport']
+    require(profile['package'] in ('A2', 'A3') and type(profile['default_clock_hz']) is int
+            and 0 < profile['default_clock_hz'] <= 0xffffffff, 'unconfirmed hardware')
+    cfg = profile[link]
+    exe = path(cfg['executable'])
+    require(digest(exe.read_bytes()) == cfg['sha256'], 'unverified loader')
+    uart_path = path(profile['uart0'])
+    require(re.fullmatch(r'/dev/ttyUSB[0-9]+', str(uart_path)), 'use the verified SoC UART0 device')
+    elf = path(root/(arm+'.elf'))
+    entry = hex(m['entry'])
+    if link == 'spi':
+        require(profile['chip_ddr_test_passed'] is True and profile['spi_verified'] is True and
+                profile['ddr_base'] == 0x80000000 and profile['usable_end'] >=
+                max(a+n for a, _, _, n, _ in m['loads']), 'DDR path unconfirmed or too small')
+        require(re.fullmatch('[0-9a-f]{64}', profile['bitstream_sha256']) and profile['config'], 'missing FPGA identity')
+        require(isinstance(cfg['args'], list) and '{elf}' in cfg['args'], 'SPI adapter must load the selected ELF')
+        command = [exe, *(s.format(elf=elf, entry=entry) for s in cfg['args'])]
+        require(all(not DENIED.search(arg) for arg in command[1:]), 'restricted loader argument')
+    else:
+        require(re.fullmatch(r'[\w./-]+', str(elf)), 'unsafe Tcl path')
+        command = [exe, '-c', 'gdb_port disabled; tcl_port disabled; telnet_port disabled',
+                   '-f', root/'atlas-soc.cfg', '-c', f'init; reset halt; load_image {elf}; '
+                   f'verify_image {elf}; resume {entry}; shutdown']
+    baud = round(profile['default_clock_hz'] / (m['settings']['uart_divisor']+1))
+    require(baud > 0, 'invalid UART clock')
+    uart = UART(str(uart_path), baud)
+    try:
+        uart.clear()
+        with (logdir/(arm+'.loader')).open('xb') as stream:
+            require(digest(elf.read_bytes()) == m['files'][arm+'.elf'], 'ELF changed before load')
+            bounded(command, cfg['load_seconds'], stream)
+        with (logdir/(arm+'.uart')).open('xb') as stream:
+            return uart.records(min(cfg['run_seconds'], m['timeout_cycles']/profile['default_clock_hz']), stream)
+    finally:
+        uart.close()
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('case')
+    ap.add_argument('--root', type=Path, default=Path('images'))
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument('--live', type=Path, help='confirmed profile JSON, opens hardware')
+    mode.add_argument('--check', action='store_true', help='offline integrity check only')
+    args = ap.parse_args()
+    require(re.fullmatch(r'[a-z0-9_-]+', args.case), 'invalid case')
+    base = path(args.root)
+    root = path(base/args.case)
+    raw = path(root/'manifest.json').read_bytes()
+    seal = json.loads(path(base/'index.json').read_bytes())[args.case]
+    require(digest(raw) == seal, 'manifest drift')
+    m = json.loads(raw)
+    require(m['name'] == args.case, 'case mismatch')
+    validate(root, m)
+    if args.check:
+        print('CHECKED', args.case, m['transport'], 'both arms, references and one-byte mutation')
+        return
+    profile = None
+    if args.live:
+        profile = json.loads(path(args.live).read_bytes())
+        cfg = profile[m['transport']]
+        for field in ('load_seconds', 'run_seconds'):
+            require(type(cfg[field]) is int and 0 < cfg[field] <= 7200, 'invalid timeout')
+        logdir = path(Path('runs')/f'{args.case}-{time.time_ns()}')
+        logdir.mkdir(parents=True)
+        (logdir/'profile.json').write_text(json.dumps(profile))
+        print('LIVE', logdir, flush=True)
+    results = {}
+    for arm in ARMS:
+        if profile:
+            data = live(root, m, arm, profile, logdir)
+        else:
+            require(arm+'.uart' in m['files'], 'no captured Spike UART, use --check for offline package evidence')
+            data = (root/(arm+'.uart')).read_bytes()
+        results[arm] = parse(m, arm, data, simulation=not profile)
+        print('LIVE' if profile else 'SPIKE REPLAY', args.case, arm, MODEL[:7], json.dumps(results[arm]), flush=True)
+    if profile:
+        (logdir/'result.json').write_text(json.dumps(dict(manifest_sha256=seal, arms=results), indent=2)+'\n')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        sys.exit(f'STOP {exc}')

@@ -328,6 +328,9 @@ def _worker(path):
         at = request['tohost'] - request['ddr_base'] - page
     try:
         pending = b''
+        # The bench harness samples 32-bit counters across launches. Only
+        # model the work Penguin reports, never idle or wall time.
+        counters = {0x40000: 0, 0x40004: 0} if os.getenv('ATLAS_BENCH_COUNTERS') == '1' else {}
         while True:
             if exit_word is not None and int.from_bytes(exit_word[at:at + 8], 'little'):
                 process.kill(); process.wait()
@@ -343,12 +346,16 @@ def _worker(path):
                 operation, address, word = pending[:1], *struct.unpack_from('<QI', pending, 1)
                 pending = pending[13:]
                 if operation == b'R':
-                    os.write(responses, struct.pack('<I', runtime.read(None, address) & 0xffffffff))
+                    value = counters[address] if address in counters else runtime.read(None, address)
+                    os.write(responses, struct.pack('<I', value & 0xffffffff))
                 elif operation == b'W':
                     start = address == 0x40018 and word == 1
                     if start and expected is not None and runtime.starts >= expected:
                         raise TransportError('simulated start exceeds the published launch count')
                     runtime.write(None, address, word)
+                    if counters and start and runtime.starts == len(runtime.launches):
+                        counters[0x40000] += runtime.launches[-1]['cycles']
+                        counters[0x40004] += runtime.launches[-1]['instructions']
                     if start and expected is not None and len(runtime.launches) == runtime.starts and runtime.starts:
                         completed_at = time.monotonic()
                         completed_cpu = _group_cpu(os.getpid(), (os.getpid(), process.pid))

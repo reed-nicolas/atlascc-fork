@@ -1,0 +1,24 @@
+{
+  "package": null,
+  "default_clock_hz": null,
+  "uart0": null,
+  "jtag": {
+    "executable": null,
+    "sha256": "37be76bfaaaa8c9e57ad70a6130eb7420ead18ebc65aede1399c2eafd36fdb5b",
+    "load_seconds": 120,
+    "run_seconds": 120
+  },
+  "config": null,
+  "bitstream_sha256": null,
+  "chip_ddr_test_passed": false,
+  "spi_verified": false,
+  "ddr_base": null,
+  "usable_end": null,
+  "spi": {
+    "executable": null,
+    "sha256": null,
+    "args": [],
+    "load_seconds": 900,
+    "run_seconds": 600
+  }
+}
