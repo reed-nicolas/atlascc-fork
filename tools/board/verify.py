@@ -29,7 +29,7 @@ def main(name):
     assert m['transport'] == 'uart_tsi' and m['name'] == name
     print('BRIDGE', name, flush=True)
     with tempfile.TemporaryDirectory(dir='tmp') as d:
-        import threading
+        import multiprocessing
         import select
         import struct
         import tsi
@@ -54,7 +54,7 @@ def main(name):
                 data += os.read(wire, n-len(data))
             return data
 
-        def emulate(arm, passed):
+        def emulate(arm):
             raw = (root/(arm+'.elf')).read_bytes()
             for addr, start, size, mem, _ in m['loads']:
                 expected = raw[start:start+size]+bytes(mem-size)
@@ -80,15 +80,7 @@ def main(name):
                     part = expected[i:i+1024]
                     assert struct.unpack('<IQQ',read(20)) == (0,row['address']+i,(len(part)+3)//4-1)
                     os.write(wire,part.ljust((len(part)+3)//4*4,b'\0'))
-            passed.append(True)
 
-        actual = bench.bounded
-        def substitute_usb(argv, timeout, stream, pump):
-            # Replace only udev lookup in the isolated process. Real pyserial, TSI and ELF parser.
-            fixture = ('import sys,tsi; tsi.port=lambda name,fpga:sys.argv[1]; tsi.load(*sys.argv[2:])')
-            env_path = str(Path(__file__).absolute().parent)
-            with patch.dict(os.environ, PYTHONPATH=env_path+os.pathsep+os.environ.get('PYTHONPATH','')):
-                actual([sys.executable,'-B','-c',fixture,os.ttyname(board), *argv[3:]],min(timeout,180),stream,pump)
 
         link = Mock()
         link.read_bytes.return_value = b'BAD!'
@@ -109,14 +101,19 @@ def main(name):
             signal.alarm(0)
         try:
             with patch('bench.port', side_effect=lambda name, fpga: os.ttyname(board if fpga else slave)), \
-                 patch('bench.bounded', side_effect=substitute_usb):
+                 patch('tsi.port', return_value=os.ttyname(board)):
                 for arm in bench.ARMS:
-                    passed = []
-                    sender = threading.Thread(target=emulate, args=(arm,passed),daemon=True)
+                    sender = multiprocessing.get_context('fork').Process(target=emulate, args=(arm,))
                     sender.start()
-                    data = bench.live(root, m, arm, profile, log)
-                    sender.join(5)
-                    assert passed == [True]
+                    try:
+                        data = bench.live(root, m, arm, profile, log)
+                        sender.join(5)
+                        assert sender.exitcode == 0
+                    finally:
+                        if sender.is_alive():
+                            sender.kill()
+                        sender.join(5)
+                        sender.close()
                     print('PTY', arm, bench.parse(m, arm, data, True))
                 reject(bench.live, root, m, 'positive', dict(profile, chip_ddr_test_passed=False), log)
                 reject(bench.live, root, m, 'positive', dict(profile, usable_end=0x90000000), log)

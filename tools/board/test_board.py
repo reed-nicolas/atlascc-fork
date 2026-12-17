@@ -1,5 +1,9 @@
 """Focused offline regressions. No devices or board required."""
 import hashlib
+import runpy
+import sys
+import signal
+import bench
 import os
 from pathlib import Path
 import unittest
@@ -9,6 +13,30 @@ import tsi
 
 
 class TransportTests(unittest.TestCase):
+    def test_standalone_uart(self):
+        elf = Path('images/two_mlp/positive.elf')
+        name = '/dev/serial/by-id/usb-FTDI_SophiaLake_Bringup_Platform_D537BD-if01-port0'
+        attrs = dict(dev='188:7', bInterfaceNumber='01', product='SophiaLake Bringup Platform',
+                     idVendor='0403', idProduct='6010', serial='D537BD', latency_timer='1')
+        read = Path.read_text
+        argv = [tsi.__file__, name, str(elf), bench.digest(elf.read_bytes()), '10', '10',
+                bench.digest(elf.with_name('manifest.json').read_bytes()), 'uart_tsi']
+        old = signal.getsignal(signal.SIGALRM)
+        try:
+            with patch.object(sys, 'argv', argv), patch('pyuartsi.UARTTSI',
+                    side_effect=AssertionError('unguarded UART open')) as opened, \
+                    patch('os.readlink', return_value='../../ttyUSB7'), \
+                    patch.object(Path, 'is_symlink', return_value=False), \
+                    patch.object(Path, 'stat', return_value=Mock(st_mode=0o020600, st_rdev=os.makedev(188, 7))), \
+                    patch.object(Path, 'read_text', lambda p, **kw: attrs[p.name] if str(p).startswith('/sys/')
+                                 else read(p, **kw)):
+                with self.assertRaisesRegex(SystemExit, 'use ./bench'):
+                    runpy.run_path(tsi.__file__, run_name='__main__')
+                opened.assert_not_called()
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, old)
+
     def test_usb_identity(self):
         for fpga, product, serial in [(False, 'Dual RS232-HS', ''), (True, 'SophiaLake Bringup Platform', 'D537BD')]:
             name = '/dev/serial/by-id/usb-FTDI_' + product.replace(' ', '_')

@@ -72,8 +72,8 @@ class SPITests(unittest.TestCase):
 
     def test_spi_parent_deadline(self):
         with tempfile.TemporaryFile(dir='tmp') as log, patch('bench.run_loader', lambda args: time.sleep(10)):
-            with self.assertRaisesRegex(TimeoutError, 'SPI loader wall timeout'):
-                bench.bounded_spi([], .1, log, time.sleep)
+            with self.assertRaisesRegex(TimeoutError, 'TSI loader wall timeout'):
+                bench.bounded_tsi([], .1, log, time.sleep)
 
     def test_descriptor_timeout(self):
         from usb.core import Device, USBTimeoutError

@@ -47,7 +47,7 @@ class ConsoleTests(unittest.TestCase):
                 def command(argv, timeout, *args):
                     return bounded([sys.executable, '-c', script], 2, *args)
 
-                with patch('bench.bounded', command), \
+                with patch('bench.bounded_tsi', command), \
                         patch('bench.port', lambda name, fpga: 'dummy' if fpga else os.ttyname(slave)), \
                         patch('subprocess.Popen', lambda *a, **kw: popen(*a, pass_fds=(master,), **kw)):
                     if code:

@@ -137,22 +137,22 @@ def check_exit(code):
     require(code == 0, 'loader failed, see loader log')
 
 
-def _spi_worker(args, log_fd):
+def _tsi_worker(args, log_fd):
     os.dup2(log_fd, 1)
     os.dup2(log_fd, 2)
     run_loader(args)
 
 
-def bounded_spi(args, timeout, log, pump):
+def bounded_tsi(args, timeout, log, pump):
     # Linux, single-threaded parent. Only the child imports PyUSB and opens the FTDI.
-    worker = multiprocessing.get_context('fork').Process(target=_spi_worker, args=(args, log.fileno()))
+    worker = multiprocessing.get_context('fork').Process(target=_tsi_worker, args=(args, log.fileno()))
     deadline = time.monotonic() + timeout
     worker.start()
     try:
         while worker.is_alive():
             left = deadline - time.monotonic()
             if left <= 0:
-                raise TimeoutError('SPI loader wall timeout')
+                raise TimeoutError('TSI loader wall timeout')
             pump(min(.05, left))
         check_exit(worker.exitcode)
     finally:
@@ -160,7 +160,7 @@ def bounded_spi(args, timeout, log, pump):
             worker.kill()
         worker.join(5)
         if worker.is_alive():
-            raise TimeoutError('SPI worker cleanup timeout')
+            raise TimeoutError('TSI worker cleanup timeout')
         worker.close()
 
 
@@ -203,8 +203,6 @@ def live(root, m, arm, profile, logdir):
             endpoint = cfg['port']
         require(budget > seconds, 'insufficient load budget')
         command = [endpoint, elf, m['files'][arm+'.elf'], str(budget), str(run_seconds), digest(encoded), link]
-        if link == 'uart_tsi':
-            command = [sys.executable, '-B', Path(__file__).with_name('tsi.py'), *command]
         budget += run_seconds + 10 + sum(r['bytes'] for r in m['outputs'])/15000
     else:
         exe = path(cfg['executable'])
@@ -221,7 +219,7 @@ def live(root, m, arm, profile, logdir):
         with (logdir/(arm+'.loader')).open('xb') as stream, (logdir/(arm+'.uart')).open('xb') as transcript:
             require(digest(elf.read_bytes()) == m['files'][arm+'.elf'], 'ELF changed before load')
             try:
-                supervise = bounded_spi if link == 'spi_tsi' else bounded
+                supervise = bounded if link == 'jtag' else bounded_tsi
                 supervise(command, budget, stream, lambda left: uart.receive(left, transcript))
             except BaseException:
                 # Preserve any bytes still queued at failure without masking the loader error.

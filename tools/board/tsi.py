@@ -200,7 +200,4 @@ def run_loader(args):
 
 
 if __name__ == '__main__':
-    # Only the existing UART subprocess is a script. SPI has no command-line entry.
-    if len(sys.argv) != 8 or sys.argv[-1] != 'uart_tsi':
-        sys.exit('STOP use ./bench with a confirmed board profile')
-    run_loader(sys.argv[1:])
+    sys.exit('STOP use ./bench with a confirmed board profile')
