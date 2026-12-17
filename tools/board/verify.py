@@ -22,10 +22,12 @@ def reject(function, *args):
     raise AssertionError('unexpected pass')
 
 
-def main():
-    root = Path('images/two_mlp').absolute()
+def main(name):
+    root = bench.path(Path('images')/name)
     m = json.loads((root/'manifest.json').read_text())
     bench.validate(root, m)
+    assert m['transport'] == 'uart_tsi' and m['name'] == name
+    print('BRIDGE', name, flush=True)
     with tempfile.TemporaryDirectory(dir='tmp') as d:
         import threading
         import select
@@ -43,7 +45,7 @@ def main():
                        chip_ddr_test_passed=True, config='TEST', serial_tl_hz=10000000,
                        bitstream_sha256='0'*64, ddr_base=0x80000000, usable_end=0xc0000000,
                        uart_tsi=dict(port=tsi_name, baud=921600, confirmed=True,
-                                     load_seconds=10, run_seconds=4))
+                                     load_seconds=2400, run_seconds=10))
 
         def read(n):
             data = b''
@@ -84,7 +86,7 @@ def main():
             fixture = ('import sys,tsi; tsi.port=lambda name,fpga:sys.argv[1]; tsi.load(*sys.argv[2:])')
             env_path = str(Path(__file__).absolute().parent)
             with patch.dict(os.environ, PYTHONPATH=env_path+os.pathsep+os.environ.get('PYTHONPATH','')):
-                actual([sys.executable,'-B','-c',fixture,os.ttyname(board), *argv[3:]],timeout,stream)
+                actual([sys.executable,'-B','-c',fixture,os.ttyname(board), *argv[3:]],min(timeout,180),stream)
 
         link = Mock()
         link.read_bytes.return_value = b'BAD!'
@@ -93,7 +95,11 @@ def main():
         for bad in (b'', bytes(8), (3).to_bytes(8,'little')):
             link.read_bytes.return_value = bad
             reject(tsi.finish, link, m, 'positive', .01)
-        link.read_bytes.side_effect = lambda a,n: (1).to_bytes(8,'little') if a == m['tohost'] else bytes(n)
+        def corrupt(a, n):
+            if a == m['tohost']:
+                return (1).to_bytes(8,'little')
+            return bytes(n-1)+b'X'
+        link.read_bytes.side_effect = corrupt
         try:
             reject(tsi.finish, link, m, 'positive', .1)
         finally:
@@ -126,7 +132,7 @@ def main():
         original = (root/'positive.uart').read_bytes()
         for bad in [original[:-1], original*2, original.replace(b'STATUS 0', b'STATUS 1'),
                     original.replace(b'DEVICE', b'FAKE'), original.replace(b'RETIRED ', b'RETIRED 0 '),
-                    original.replace(b'LAUNCHES 1', b'LAUNCHES 2'), original.replace(b'output ', b'output 1'),
+                    original.replace(b'LAUNCHES ', b'LAUNCHES 0 '), original.replace(b'HASH ', b'HASH x'),
                     (root/'negative.uart').read_bytes()]:
             reject(bench.parse, m, 'positive', bad)
         reject(bench.parse, m, 'negative', original)
@@ -136,4 +142,5 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    for case in sys.argv[1:] or ['two_mlp']:
+        main(case)
