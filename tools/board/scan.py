@@ -50,7 +50,7 @@ def offset(rows, address, size, execute=False):
 
 def check_interrupt_immediates(code):
     # 5f8095e checks register writes. Also catch CSRRWI/CSRRSI setting xIE.
-    status = {0x300: ('mstatus', 8), 0x100: ('sstatus', 2), 0x200: ('vsstatus', 2)}
+    status = {0x300: ('mstatus', 8 | 2), 0x100: ('sstatus', 2), 0x200: ('vsstatus', 2)}
     for start, data in code:
         halves = dict(link._section_halfwords(start, data))
         pc = start
@@ -104,6 +104,9 @@ def controls(path, scratch):
         ('OP-V', 0x4a2090d7), ('OP-V', 0x622190d7),
         # Shuttle PR 24, enable interrupts then divide/sqrt.
         ('mstatus immediate', 0x30046073, 0x183170d3), ('mstatus immediate', 0x30045073, 0x5a0170d3),
+        # mstatus.SIE aliases sstatus.SIE (bit 1). Exercise both immediate forms.
+        ('mstatus immediate', 0x30016073, 0x183170d3), ('mstatus immediate', 0x30016073, 0x580170d3),
+        ('mstatus immediate', 0x30015073, 0x183170d3), ('mstatus immediate', 0x30015073, 0x580170d3),
         ('sstatus immediate', 0x10016073, 0x183170d3), ('vsstatus immediate', 0x20015073, 0x5a0170d3),
         ('mie write', 0x30409073, 0x183170d3), ('mie write', 0x30409073, 0x5a0170d3),
         ('vector load', 0x02000007), ('vector store', 0x02007027),

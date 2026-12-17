@@ -8,7 +8,7 @@
 |---|---|
 | Shuttle #19/#25 and #22 | Refuse fence.i, including nonzero immediate, and vfmv.f.s. Two controls. |
 | Shuttle #20/#26 | Refuse FP write followed by a conflicting FP load in the issue group. Three controls including compressed loads. |
-| Shuttle #24 | Require the interrupt-clearing startup. Refuse CSR writes that can re-enable interrupts. Fourteen controls including CSRRWI and CSRRSI setting MIE (bit 3) or SIE (bit 1) before FP divide or square root. The Nov 19 note confirms an interrupt at commit can corrupt the destination on this chip. The guard conservatively rejects the enable even if individual sources are masked. |
+| Shuttle #24 | Require the interrupt-clearing startup. Refuse CSR writes that can re-enable interrupts. Eighteen controls including CSRRWI and CSRRSI setting MIE (bit 3) or SIE (bit 1, including its mstatus alias) before FP divide or square root. The Nov 19 note confirms an interrupt at commit can corrupt the destination on this chip. The guard conservatively rejects the enable even if individual sources are masked. |
 | Saturn and Shuttle #27 | Refuse all host vector compute, setup and memory. Ten controls exercise OP-V, scalar FP sources, widening, masking, divide/sqrt, reduction, conversion, compare, load and store. |
 | Unsupported host CSR | Refuse 0x401. One control. |
 | FP units PR 19 | Refuse device MXU FP8 pops for either unit. Two controls. |
