@@ -14,6 +14,15 @@ import bench
 
 
 class ConsoleTests(unittest.TestCase):
+    def test_first_ddr_pair(self):
+        for link in ('uart_tsi', 'spi_tsi'):
+            with self.subTest(link=link):
+                self.capture('two_mlp', link, passed=False)
+                with self.assertRaisesRegex(ValueError, 'DDR path'):
+                    self.capture('decoder', link, passed=False)
+                with self.assertRaisesRegex(ValueError, 'DDR path'):
+                    self.capture('two_mlp', link, passed=False, confirmed=False)
+
     def test_model_budget(self):
         for name in ('tinyllama_k', 'decoder'):
             for link in ('uart_tsi', 'spi_tsi'):
@@ -33,12 +42,12 @@ class ConsoleTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'reset unconfirmed'):
                 bench.confirm_reset(.05)
 
-    def capture(self, name, link, **changes):
+    def capture(self, name, link, passed=True, **changes):
         root = Path('images', name).absolute()
         m = json.loads((root/'manifest.json').read_bytes())
         profile = json.loads(Path(bench.__file__).with_name('profile.example.json').read_bytes())
         profile.update(package='A2', default_clock_hz=500000000, uart0='fake', serial_tl_hz=10000000,
-                       chip_ddr_test_passed=True, config='TEST', ddr_base=0x80000000, usable_end=0xc0000000,
+                       chip_ddr_test_passed=passed, config='TEST', ddr_base=0x80000000, usable_end=0xc0000000,
                        bitstream_sha256='0'*64, ddr_transport=link)
         cfg = profile[link]
         cfg.update(boot='entry_msip', confirmed=True, port='fpga', clock_hz=10000000)

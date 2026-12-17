@@ -188,7 +188,9 @@ def live(root, m, arm, profile, logdir):
     budget = cfg['load_seconds']
     run_seconds = cfg['run_seconds']
     if link != 'jtag':
-        require(profile['chip_ddr_test_passed'] is True and cfg['confirmed'] is True
+        passed = profile['chip_ddr_test_passed']
+        require((passed is True or (passed is False and m['name'] == 'two_mlp'))
+                and cfg['confirmed'] is True
                 and profile['serial_tl_hz'] > 0 and
                 profile['ddr_base'] == 0x80000000 and profile['usable_end'] >=
                 max(a+n for a, _, _, n, _ in m['loads']), 'DDR path unconfirmed or too small')

@@ -134,7 +134,7 @@ def run(name, fault='', boot='entry_msip'):
     m = json.loads((root/'manifest.json').read_bytes())
     bench.validate(root, m)
     profile = dict(package='A2', default_clock_hz=100000000, uart0='mock', serial_tl_hz=10000000,
-                   chip_ddr_test_passed=True, config='TEST', bitstream_sha256='0'*64,
+                   chip_ddr_test_passed=name != 'two_mlp', config='TEST', bitstream_sha256='0'*64,
                    ddr_base=0x80000000, usable_end=0xc0000000, ddr_transport='spi_tsi',
                    spi_tsi=dict(CFG, boot=boot))
     master, slave = pty.openpty()

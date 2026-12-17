@@ -42,7 +42,7 @@ def main(name):
                           (console_name,True), ('/dev/ttyUSB0',False), (tsi_name.replace('if01','if00'),True)]:
             reject(tsi.port, bad, fpga)
         profile = dict(package='A2', default_clock_hz=500000000, uart0=console_name,
-                       chip_ddr_test_passed=True, config='TEST', serial_tl_hz=10000000,
+                       chip_ddr_test_passed=name != 'two_mlp', config='TEST', serial_tl_hz=10000000,
                        bitstream_sha256='0'*64, ddr_base=0x80000000, usable_end=0xc0000000,
                        uart_tsi=dict(port=tsi_name, baud=921600, boot='entry_msip', confirmed=True,
                                      load_seconds=2400, run_seconds=10))
@@ -116,7 +116,8 @@ def main(name):
                         sender.join(5)
                         sender.close()
                     print('PTY', arm, bench.parse(m, arm, data, True))
-                reject(bench.live, root, m, 'positive', dict(profile, chip_ddr_test_passed=False), log)
+                if name != 'two_mlp':
+                    reject(bench.live, root, m, 'positive', dict(profile, chip_ddr_test_passed=False), log)
                 reject(bench.live, root, m, 'positive', dict(profile, usable_end=0x90000000), log)
             console = UART(os.ttyname(slave), 115200)
             try:
