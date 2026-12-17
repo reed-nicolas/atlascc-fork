@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 import select
-from tsi import TIMEOUT_PHASES, port, estimate
+from tsi import TIMEOUT_PHASES, port, estimate, spi_estimate
 
 MODEL = '6184baa9c659e76b5cc6c053dfd2dac0b04f77b9'
 ARMS = {'positive': 'EXACT', 'negative': 'MISMATCH'}
@@ -132,9 +132,18 @@ def bounded(argv, timeout, log, pump=None):
     require(code == 0, 'loader failed, see loader log')
 
 
+def transport(m, profile):
+    # Existing sealed DDR images name their original UART qualification path.
+    if m['transport'] == 'jtag':
+        return 'jtag'
+    link = profile.get('ddr_transport', 'uart_tsi')
+    require(link in ('uart_tsi', 'spi_tsi'), 'select a confirmed DDR transport')
+    return link
+
+
 def live(root, m, arm, profile, logdir):
     from uart import UART
-    link = m['transport']
+    link = transport(m, profile)
     require(profile['package'] in ('A2', 'A3') and type(profile['default_clock_hz']) is int
             and 0 < profile['default_clock_hz'] <= 0xffffffff, 'unconfirmed hardware')
     cfg = profile[link]
@@ -145,17 +154,25 @@ def live(root, m, arm, profile, logdir):
     entry = hex(m['entry'])
     budget = cfg['load_seconds']
     run_seconds = min(cfg['run_seconds'], m['timeout_cycles']/profile['default_clock_hz'])
-    if link == 'uart_tsi':
+    if link != 'jtag':
         require(profile['chip_ddr_test_passed'] is True and cfg['confirmed'] is True
-                and cfg['baud'] == 921600 and profile['serial_tl_hz'] > 0 and
+                and profile['serial_tl_hz'] > 0 and
                 profile['ddr_base'] == 0x80000000 and profile['usable_end'] >=
                 max(a+n for a, _, _, n, _ in m['loads']), 'DDR path unconfirmed or too small')
         require(re.fullmatch('[0-9a-f]{64}', profile['bitstream_sha256']) and profile['config'], 'missing FPGA identity')
-        require(port(cfg['port'], True) != uart_path, 'TSI and console collide')
-        require(cfg['load_seconds'] > m['uart_tsi']['estimated_seconds'], 'insufficient load budget')
-        command = [sys.executable, '-B', Path(__file__).with_name('tsi.py'), cfg['port'],
+        if link == 'spi_tsi':
+            import spi_link
+            spi_link.identity(cfg)
+            seconds = spi_estimate(m['loads'], cfg['clock_hz'], cfg['boot'])['estimated_seconds']
+            endpoint = json.dumps(cfg)
+        else:
+            require(cfg['baud'] == 921600 and port(cfg['port'], True) != uart_path, 'invalid UART-TSI port or baud')
+            seconds = m['uart_tsi']['estimated_seconds']
+            endpoint = cfg['port']
+        require(budget > seconds, 'insufficient load budget')
+        command = [sys.executable, '-B', Path(__file__).with_name('tsi.py'), endpoint,
                    elf, m['files'][arm+'.elf'], str(budget), str(run_seconds),
-                   digest(encoded)]
+                   digest(encoded), link]
         budget += run_seconds + 10 + sum(r['bytes'] for r in m['outputs'])/15000
     else:
         exe = path(cfg['executable'])
@@ -225,7 +242,7 @@ def main():
     profile = None
     if args.live:
         profile = json.loads(path(args.live).read_bytes())
-        cfg = profile[m['transport']]
+        cfg = profile[transport(m, profile)]
         for field in ('load_seconds', 'run_seconds'):
             require(type(cfg[field]) is int and 0 < cfg[field] <= 7200, 'invalid timeout')
         logdir = path(Path('runs')/f'{args.case}-{time.time_ns()}')

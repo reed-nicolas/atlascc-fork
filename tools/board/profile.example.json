@@ -20,5 +20,16 @@
     "confirmed": false,
     "load_seconds": 2400,
     "run_seconds": 120
+  },
+  "ddr_transport": null,
+  "spi_tsi": {
+    "usb_path": null,
+    "serial": null,
+    "interface": null,
+    "clock_hz": null,
+    "boot": null,
+    "confirmed": false,
+    "load_seconds": 2400,
+    "run_seconds": 120
   }
 }

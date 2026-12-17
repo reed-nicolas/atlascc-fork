@@ -1,5 +1,6 @@
-"""SophiaLake UART-TSI loader. The parent enforces a hard wall deadline."""
+"""SophiaLake UART and SPI TSI loader. The parent enforces a hard wall deadline."""
 import os
+from contextlib import contextmanager
 import time
 import signal
 import hashlib
@@ -68,7 +69,18 @@ def estimate(rows):
                 estimated_seconds=round(wire/90000, 3))
 
 
-def program(tsi, raw, rows):
+def spi_estimate(rows, clock_hz=10000000, boot='entry_msip'):
+    uart = estimate(rows)
+    chunks, size = uart['chunks'], uart['memory_bytes']
+    # Pinned SPITSI sends a 20-byte header and two trailer bytes on writes.
+    # Reads clock 16 extra bytes for turnaround and the 0x88 start marker.
+    write = size + 22*chunks + 26 + (30 if boot == 'entry_msip' else 0)
+    total = write + size + 36*chunks
+    return dict(clock_hz=clock_hz, write_wire_bytes=write, wire_bytes=total,
+                write_seconds=round(write*8/clock_hz, 3), estimated_seconds=round(total*8/clock_hz, 3))
+
+
+def program(tsi, raw, rows, boot='entry_msip'):
     for addr, offset, size, length, _ in rows:
         print(f'PT_LOAD {addr:#x} file={size} memory={length}', flush=True)
         for i in range(0, length, 1024):
@@ -82,7 +94,10 @@ def program(tsi, raw, rows):
             want = raw[offset+i:offset+min(size,i+n)].ljust(n, b'\0')
             if tsi.read_bytes(addr+i, n) != want:
                 raise ValueError(f'TSI readback failed at {addr+i:#x}')
-    tsi.write_longword(0x1000, 0x80000000)
+    if boot == 'entry_msip':
+        tsi.write_longword(0x1000, 0x80000000)
+    elif boot != 'msip_only':
+        raise ValueError('unknown boot sequence')
     tsi.write_word(0x02000000, 1)
 
 
@@ -115,13 +130,25 @@ def finish(tsi, m, arm, seconds):
             raise ValueError(f"{arm} DDR output {row['id']} differs from qualified arm")
 
 
-def load(name, filename, expected, load_seconds, run_seconds, manifest_sha):
+@contextmanager
+def uart_connection(name):
+    from pyuartsi import UARTTSI
+    if version('pyuartsi') != '2026.1.20':
+        raise ValueError('wrong pyuartsi version')
+    client = UARTTSI(port(name, True), 921600)
+    serial = client.ser.ser
+    try:
+        serial.timeout = serial.write_timeout = 5
+        yield client
+    finally:
+        serial.close()
+
+
+def load(name, filename, expected, load_seconds, run_seconds, manifest_sha, link='uart_tsi'):
     from bench import path, digest, require
     from elftools.elf.elffile import ELFFile
-    from pyuartsi import UARTTSI
     import io
     import json
-    require(version('pyuartsi') == '2026.1.20', 'wrong pyuartsi version')
     elf = path(filename)
     raw = elf.read_bytes()
     require(digest(raw) == expected, 'ELF changed')
@@ -134,18 +161,24 @@ def load(name, filename, expected, load_seconds, run_seconds, manifest_sha):
     require(image.header.e_entry == m['entry'] == 0x80000000 and rows == m['loads']
             and estimate(rows) == m['uart_tsi'], 'PT_LOAD mismatch')
     arm_timer(81, float(load_seconds))
-    tsi = UARTTSI(port(name, True), 921600)
-    serial = tsi.ser.ser
-    try:
-        serial.timeout = serial.write_timeout = 5
-        program(tsi, raw, rows)
-        serial.flush()
+    if link == 'spi_tsi':
+        import spi_link
+        cfg = json.loads(name)
+        connection = spi_link.connect(cfg)
+        boot = cfg['boot']
+    else:
+        require(link == 'uart_tsi', 'invalid TSI transport')
+        connection = uart_connection(name)
+        boot = 'entry_msip'
+    print(link, elf.stem, boot, flush=True)
+    with connection as tsi:
+        program(tsi, raw, rows, boot)
+        if link == 'uart_tsi':
+            tsi.ser.ser.flush()
         arm_timer(82, float(run_seconds))
         print('hart0 MSIP sent', flush=True)
         finish(tsi, m, elf.stem, float(run_seconds))
-        signal.alarm(0)
-    finally:
-        serial.close()
+    signal.alarm(0)
 
 
 if __name__ == '__main__':
