@@ -186,7 +186,7 @@ def live(root, m, arm, profile, logdir):
     elf = path(root/(arm+'.elf'))
     entry = hex(m['entry'])
     budget = cfg['load_seconds']
-    run_seconds = min(cfg['run_seconds'], m['timeout_cycles']/profile['default_clock_hz'])
+    run_seconds = cfg['run_seconds']
     if link != 'jtag':
         require(profile['chip_ddr_test_passed'] is True and cfg['confirmed'] is True
                 and profile['serial_tl_hz'] > 0 and
@@ -206,6 +206,7 @@ def live(root, m, arm, profile, logdir):
         command = [endpoint, elf, m['files'][arm+'.elf'], str(budget), str(run_seconds), digest(encoded), link]
         budget += run_seconds + output_seconds(m)
     else:
+        run_seconds = min(run_seconds, m['timeout_cycles']/profile['default_clock_hz'])
         exe = path(cfg['executable'])
         require(digest(exe.read_bytes()) == cfg['sha256'], 'unverified OpenOCD')
         require(re.fullmatch(r'[\w./-]+', str(elf)), 'unsafe Tcl path')

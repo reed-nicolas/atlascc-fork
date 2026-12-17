@@ -14,6 +14,13 @@ import bench
 
 
 class ConsoleTests(unittest.TestCase):
+    def test_model_budget(self):
+        for name in ('tinyllama_k', 'decoder'):
+            for link in ('uart_tsi', 'spi_tsi'):
+                with self.subTest(name=name, link=link):
+                    self.assertEqual(float(self.capture(name, link)[4]), 3600)
+                    self.assertEqual(float(self.capture(name, link, run_seconds=7200)[4]), 7200)
+
     def test_stale_ready(self):
         master, slave = pty.openpty()
         self.addCleanup(os.close, master)

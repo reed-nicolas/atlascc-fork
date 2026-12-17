@@ -214,12 +214,13 @@ def load(name, filename, expected, load_seconds, run_seconds, manifest_sha, link
         require(link == 'uart_tsi', 'invalid TSI transport')
         connection = uart_connection(cfg['port'])
     print(link, elf.stem, boot, flush=True)
+    started = time.monotonic()
     with connection as tsi:
         program(tsi, raw, rows, boot)
         if link == 'uart_tsi':
             tsi.ser.ser.flush()
         arm_timer(82, float(run_seconds))
-        print('hart0 MSIP sent', flush=True)
+        print('hart0 MSIP sent, verified load seconds', round(time.monotonic() - started, 3), flush=True)
         finish(tsi, m, elf.stem, float(run_seconds))
     signal.alarm(0)
 
