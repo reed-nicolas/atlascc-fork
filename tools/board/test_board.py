@@ -13,6 +13,18 @@ import tsi
 
 
 class TransportTests(unittest.TestCase):
+    def test_missing_soc_product(self):
+        def read(p):
+            if p.name == 'product' and p.parent.name == '1-4':
+                raise FileNotFoundError(p)
+            return dict(idVendor='0403', idProduct='6010', product='Dual RS232-HS',
+                        busnum='1', devnum='3')[p.name]
+
+        nodes = [Path('1-3'), Path('1-4')]
+        with patch.object(Path, 'iterdir', return_value=nodes), patch.object(Path, 'read_text', read), \
+                self.assertRaisesRegex(ValueError, 'ambiguous SoC FTDI adapter'):
+            tsi.unique_soc(nodes[0])
+
     def test_standalone_uart(self):
         elf = Path('images/two_mlp/positive.elf')
         name = '/dev/serial/by-id/usb-FTDI_SophiaLake_Bringup_Platform_D537BD-if01-port0'
@@ -67,7 +79,7 @@ class TransportTests(unittest.TestCase):
                             with self.assertRaises(ValueError):
                                 tsi.port(name, fpga)
                 with patch.object(Path, 'read_text', side_effect=FileNotFoundError):
-                    with self.assertRaises(OSError):
+                    with self.assertRaises(OSError if fpga else ValueError):
                         tsi.port(name, fpga)
 
     def test_ambiguous_soc(self):

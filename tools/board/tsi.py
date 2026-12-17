@@ -27,6 +27,19 @@ def arm_timer(code, seconds):
     signal.setitimer(signal.ITIMER_REAL, seconds)
 
 
+SOC_REFUSAL = 'missing, changed or ambiguous SoC FTDI adapter'
+
+
+def soc_product(node):
+    try:
+        product = (node / 'product').read_text().strip()
+    except FileNotFoundError:
+        raise ValueError(SOC_REFUSAL) from None
+    if not product:
+        raise ValueError(SOC_REFUSAL)
+    return product.replace(' ', '_')
+
+
 def unique_soc(usb):
     # The sealed OpenOCD configuration selects channel A by product alone.
     # Require exactly one matching parent, the one owning console channel B.
@@ -39,10 +52,10 @@ def unique_soc(usb):
             continue
         if ((node / 'idVendor').read_text().strip() == '0403'
                 and (node / 'idProduct').read_text().strip() == '6010'
-                and (node / 'product').read_text().strip().replace(' ', '_') == 'Dual_RS232-HS'):
+                and soc_product(node) == 'Dual_RS232-HS'):
             matches.append(location(node))
     if matches != [location(usb)]:
-        raise ValueError('missing, changed or ambiguous SoC FTDI adapter')
+        raise ValueError(SOC_REFUSAL)
 
 
 def port(name, fpga):
@@ -63,7 +76,7 @@ def port(name, fpga):
     usb = interface / '..'
     dev = device.stat().st_rdev
     expected = 'SophiaLake Bringup Platform' if fpga else 'Dual RS232-HS'
-    actual = (usb / 'product').read_text().strip().replace(' ', '_')
+    actual = (usb / 'product').read_text().strip().replace(' ', '_') if fpga else soc_product(usb)
     if ((tty / 'dev').read_text().strip() != f'{os.major(dev)}:{os.minor(dev)}'
             or (interface / 'bInterfaceNumber').read_text().strip() != '01'
             or (usb / 'idVendor').read_text().strip() != '0403'
