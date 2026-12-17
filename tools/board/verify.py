@@ -95,7 +95,7 @@ def main(name):
             return bytes(n-1)+b'X'
         link.read_bytes.side_effect = corrupt
         try:
-            with patch('tsi.output_seconds', return_value=.05):
+            with patch('tsi.output_seconds', return_value=.01), patch('tsi.arm_timer'):
                 reject(tsi.finish, link, m, 'positive', .1)
         finally:
             import signal
