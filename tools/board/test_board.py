@@ -89,7 +89,7 @@ class TransportTests(unittest.TestCase):
         link.read_bytes.side_effect = lambda addr, n: ram[:n]
         rows = [(0x80000000, 0, 4, 8, 7), (0x90000000, 4, 4, 4, 6)]
         with self.assertRaisesRegex(ValueError, 'readback failed at 0x80000000'):
-            tsi.program(link, b'AAAABBBB', rows)
+            tsi.program(link, b'AAAABBBB', rows, 'entry_msip')
         link.write_bytes.assert_any_call(0x80000000, b'AAAA' + bytes(4))
         link.write_longword.assert_not_called()
         link.write_word.assert_not_called()

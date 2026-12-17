@@ -192,15 +192,15 @@ def live(root, m, arm, profile, logdir):
                 profile['ddr_base'] == 0x80000000 and profile['usable_end'] >=
                 max(a+n for a, _, _, n, _ in m['loads']), 'DDR path unconfirmed or too small')
         require(re.fullmatch('[0-9a-f]{64}', profile['bitstream_sha256']) and profile['config'], 'missing FPGA identity')
+        require(cfg.get('boot') in ('entry_msip', 'msip_only'), 'unconfirmed boot sequence')
         if link == 'spi_tsi':
             import spi_link
             spi_link.identity(cfg)
             seconds = spi_estimate(m['loads'], cfg['clock_hz'], cfg['boot'])['estimated_seconds']
-            endpoint = json.dumps(cfg)
         else:
             require(cfg['baud'] == 921600 and port(cfg['port'], True) != uart_path, 'invalid UART-TSI port or baud')
             seconds = m['uart_tsi']['estimated_seconds']
-            endpoint = cfg['port']
+        endpoint = json.dumps(cfg)
         require(budget > seconds, 'insufficient load budget')
         command = [endpoint, elf, m['files'][arm+'.elf'], str(budget), str(run_seconds), digest(encoded), link]
         budget += run_seconds + output_seconds(m)

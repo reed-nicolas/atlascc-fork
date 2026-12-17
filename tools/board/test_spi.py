@@ -140,7 +140,7 @@ class SPITests(unittest.TestCase):
         port.exchange.side_effect = exchange
         with spi_link.connect(CFG) as client:
             with self.assertRaisesRegex(ValueError, 'readback failed at 0x80000000'):
-                tsi.program(client, b'AAAABBBB', [(0x80000000,0,4,8,7),(0x90000000,4,4,4,6)])
+                tsi.program(client, b'AAAABBBB', [(0x80000000,0,4,8,7),(0x90000000,4,4,4,6)], 'entry_msip')
         ctrl.configure.assert_called_once_with(self.usb, interface=2, frequency=10000000, latency=1)
         ctrl.get_port.assert_called_once_with(cs=0, freq=10000000, mode=0)
         self.assertEqual(port.exchange.call_count, 3)

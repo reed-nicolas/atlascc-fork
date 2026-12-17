@@ -16,6 +16,7 @@
   "serial_tl_hz": null,
   "uart_tsi": {
     "port": null,
+    "boot": null,
     "baud": 921600,
     "confirmed": false,
     "load_seconds": 2400,

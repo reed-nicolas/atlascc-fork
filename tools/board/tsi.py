@@ -106,7 +106,9 @@ def spi_estimate(rows, clock_hz=10000000, boot='entry_msip'):
                 write_seconds=round(write*8/clock_hz, 3), estimated_seconds=round(total*8/clock_hz, 3))
 
 
-def program(tsi, raw, rows, boot='entry_msip'):
+def program(tsi, raw, rows, boot):
+    if boot not in ('entry_msip', 'msip_only'):
+        raise ValueError('unknown boot sequence')
     for addr, offset, size, length, _ in rows:
         print(f'PT_LOAD {addr:#x} file={size} memory={length}', flush=True)
         for i in range(0, length, 1024):
@@ -122,8 +124,6 @@ def program(tsi, raw, rows, boot='entry_msip'):
                 raise ValueError(f'TSI readback failed at {addr+i:#x}')
     if boot == 'entry_msip':
         tsi.write_longword(0x1000, 0x80000000)
-    elif boot != 'msip_only':
-        raise ValueError('unknown boot sequence')
     tsi.write_word(0x02000000, 1)
 
 
@@ -204,15 +204,15 @@ def load(name, filename, expected, load_seconds, run_seconds, manifest_sha, link
             and estimate(rows) == m['uart_tsi'], 'PT_LOAD mismatch')
     require(all(0 < float(t) <= 7200 for t in (load_seconds, run_seconds)), 'invalid loader deadline')
     arm_timer(81, float(load_seconds))
+    cfg = json.loads(name)
+    boot = cfg['boot']
+    require(boot in ('entry_msip', 'msip_only'), 'unconfirmed boot sequence')
     if link == 'spi_tsi':
         import spi_link
-        cfg = json.loads(name)
         connection = spi_link.connect(cfg)
-        boot = cfg['boot']
     else:
         require(link == 'uart_tsi', 'invalid TSI transport')
-        connection = uart_connection(name)
-        boot = 'entry_msip'
+        connection = uart_connection(cfg['port'])
     print(link, elf.stem, boot, flush=True)
     with connection as tsi:
         program(tsi, raw, rows, boot)

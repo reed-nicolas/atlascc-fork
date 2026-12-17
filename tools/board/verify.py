@@ -44,7 +44,7 @@ def main(name):
         profile = dict(package='A2', default_clock_hz=500000000, uart0=console_name,
                        chip_ddr_test_passed=True, config='TEST', serial_tl_hz=10000000,
                        bitstream_sha256='0'*64, ddr_base=0x80000000, usable_end=0xc0000000,
-                       uart_tsi=dict(port=tsi_name, baud=921600, confirmed=True,
+                       uart_tsi=dict(port=tsi_name, baud=921600, boot='entry_msip', confirmed=True,
                                      load_seconds=2400, run_seconds=10))
 
         def read(n):
@@ -84,7 +84,7 @@ def main(name):
 
         link = Mock()
         link.read_bytes.return_value = b'BAD!'
-        reject(tsi.program, link, bytes(4), [(0x80000000, 0, 4, 4, 7)])
+        reject(tsi.program, link, bytes(4), [(0x80000000, 0, 4, 4, 7)], 'entry_msip')
         link.write_word.assert_not_called()
         for bad in (b'', bytes(8), (3).to_bytes(8,'little')):
             link.read_bytes.return_value = bad

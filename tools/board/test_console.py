@@ -14,6 +14,40 @@ import bench
 
 
 class ConsoleTests(unittest.TestCase):
+    def capture(self, name, link, **changes):
+        root = Path('images', name).absolute()
+        m = json.loads((root/'manifest.json').read_bytes())
+        profile = json.loads(Path(bench.__file__).with_name('profile.example.json').read_bytes())
+        profile.update(package='A2', default_clock_hz=500000000, uart0='fake', serial_tl_hz=10000000,
+                       chip_ddr_test_passed=True, config='TEST', ddr_base=0x80000000, usable_end=0xc0000000,
+                       bitstream_sha256='0'*64, ddr_transport=link)
+        cfg = profile[link]
+        cfg.update(boot='entry_msip', confirmed=True, port='fpga', clock_hz=10000000)
+        cfg.update(changes)
+        with tempfile.TemporaryDirectory(dir='tmp') as d, patch('uart.UART'), patch('spi_link.identity'), \
+                patch('bench.port', side_effect=lambda name, fpga: name), patch('bench.bounded_tsi') as run:
+            bench.live(root, m, 'positive', profile, Path(d))
+            return run.call_args.args[0]
+
+    def test_boot(self):
+        import tsi
+        from unittest.mock import Mock
+        for link in ('uart_tsi', 'spi_tsi'):
+            for bad in (None, 'guess'):
+                with self.subTest(link=link, boot=bad), self.assertRaisesRegex(ValueError, 'boot'):
+                    self.capture('two_mlp', link, boot=bad)
+        for boot in ('msip_only', 'entry_msip'):
+            args = self.capture('two_mlp', 'uart_tsi', boot=boot)
+            client = Mock()
+            with patch('tsi.uart_connection') as connect, patch('tsi.program') as program, \
+                    patch('tsi.finish'), patch('tsi.arm_timer'):
+                tsi.load(*args)
+                program.assert_called_once()
+                self.assertEqual(program.call_args.args[-1], boot)
+            tsi.program(client, b'', [], boot)
+            self.assertEqual(client.write_longword.call_count, int(boot == 'entry_msip'))
+            client.write_word.assert_called_once_with(0x02000000, 1)
+
     def test_partial_ready(self):
         master, slave = pty.openpty()
         self.addCleanup(os.close, master)
@@ -31,7 +65,7 @@ class ConsoleTests(unittest.TestCase):
         m = json.loads((root/'manifest.json').read_bytes())
         profile = dict(package='A2', default_clock_hz=100000000, uart0='fake', serial_tl_hz=10000000,
                        chip_ddr_test_passed=True, config='TEST', ddr_base=0x80000000, usable_end=0xc0000000,
-                       bitstream_sha256='0'*64, uart_tsi=dict(port='fake2', baud=921600, confirmed=True,
+                       bitstream_sha256='0'*64, uart_tsi=dict(port='fake2', baud=921600, boot='entry_msip', confirmed=True,
                                                              load_seconds=3, run_seconds=1))
         master, slave = pty.openpty()
         self.addCleanup(os.close, master)
@@ -82,7 +116,7 @@ else:
     client.read_bytes.side_effect = lambda a,n: (1).to_bytes(8,'little') if a == m['tohost'] else stall()
 timer = signal.setitimer
 signal.setitimer = lambda kind,delay: timer(kind, min(.05,delay))
-tsi.load('fake',root/'positive.elf',m['files']['positive.elf'],1,.05,digest(raw))
+tsi.load(json.dumps(dict(port='fake',boot='entry_msip')),root/'positive.elf',m['files']['positive.elf'],1,.05,digest(raw))
 """
                 result = subprocess.run([sys.executable, '-B', '-c', code, phase], capture_output=True,
                                         text=True, timeout=4, env=dict(os.environ, PYTHONPATH=os.pathsep.join(
