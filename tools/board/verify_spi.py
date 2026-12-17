@@ -79,9 +79,13 @@ def child(console, fault, args):
             # Mode 0, CS0 asserted, MSB first. Decode actual PyFtdi MPSSE packets.
             assert data[:7] == bytes.fromhex('80 0c 0b 80 04 0b 11'), data[:7].hex()
             n = int.from_bytes(data[7:9], 'little') + 1
+            if fault in ('bad-opcode', 'bad-address') and phase == 'write':
+                # Corrupt the first outgoing TSI header after PyFtdi has encoded it.
+                data[9 if fault == 'bad-opcode' else 13] ^= 1
             frame, tail = data[9:9+n], data[9+n:]
             write = phase == 'write'
-            assert struct.unpack('<IQQ', frame[:20]) == (int(write), address, (len(payload)-1)//4)
+            header = struct.unpack('<IQQ', frame[:20])
+            assert header == (int(write), address, (len(payload)-1)//4), 'outgoing TSI header mismatch'
             if write:
                 assert frame[20:] == payload + b'\xff\xff'
                 totals['write'] += n
@@ -144,7 +148,9 @@ def run(name, fault='', boot='entry_msip'):
                     if not fault:
                         print(text)
                         raise
-                    if fault == 'missing-marker':
+                    if fault in ('bad-opcode', 'bad-address'):
+                        assert 'outgoing TSI header mismatch' in text and 'hart0 MSIP sent' not in text, text
+                    elif fault == 'missing-marker':
                         assert '0x88 marker' in text, text
                     elif fault == 'corrupt':
                         assert 'DDR output' in text and 'differs' in text, text
@@ -164,7 +170,7 @@ if __name__ == '__main__':
     if not __debug__:
         sys.exit('assertions required')
     if len(sys.argv) == 1:
-        for fault in ('write', 'execution', 'DDR output', 'usb-timeout', 'corrupt', 'missing-marker'):
+        for fault in ('write', 'execution', 'DDR output', 'usb-timeout', 'bad-opcode', 'bad-address', 'corrupt', 'missing-marker'):
             run('two_mlp', fault)
         run('two_mlp', boot='msip_only')
     for name in sys.argv[1:] or ['two_mlp']:
