@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import pty
 import struct
-import subprocess
+from functools import partial
 import sys
 import tempfile
 import time
@@ -134,17 +134,9 @@ def run(name, fault='', boot='entry_msip'):
                    ddr_base=0x80000000, usable_end=0xc0000000, ddr_transport='spi_tsi',
                    spi_tsi=dict(CFG, boot=boot))
     master, slave = pty.openpty()
-    bounded, popen = bench.bounded, subprocess.Popen
-
-    def launch(argv, timeout, stream, pump):
-        assert argv[2].name == 'tsi.py' and argv[-1] == 'spi_tsi'
-        cmd = [sys.executable, '-B', __file__, '--emulate', str(master), fault, *argv[3:]]
-        with patch('subprocess.Popen', lambda *a, **kw: popen(*a, pass_fds=(master,), **kw)):
-            bounded(cmd, min(timeout, 180), stream, pump)
-
     try:
         with tempfile.TemporaryDirectory(dir='tmp') as d, patch('bench.port', return_value=os.ttyname(slave)), \
-                patch('spi_link.identity'), patch('bench.bounded', launch):
+                patch('spi_link.identity'), patch('bench.run_loader', partial(child, master, fault)):
             for arm in bench.ARMS:
                 log = Path(d)/(arm+'.loader')
                 try:
@@ -173,13 +165,10 @@ def run(name, fault='', boot='entry_msip'):
 if __name__ == '__main__':
     if not __debug__:
         sys.exit('assertions required')
-    if sys.argv[1:2] == ['--emulate']:
-        child(int(sys.argv[2]), sys.argv[3], sys.argv[4:])
-    else:
-        if len(sys.argv) == 1:
-            for fault in ('write', 'execution', 'DDR output', 'usb-timeout', 'corrupt', 'missing-marker'):
-                run('two_mlp', fault)
-            run('two_mlp', boot='msip_only')
-        for name in sys.argv[1:] or ['two_mlp']:
-            run(name)
-        print('PASS')
+    if len(sys.argv) == 1:
+        for fault in ('write', 'execution', 'DDR output', 'usb-timeout', 'corrupt', 'missing-marker'):
+            run('two_mlp', fault)
+        run('two_mlp', boot='msip_only')
+    for name in sys.argv[1:] or ['two_mlp']:
+        run(name)
+    print('PASS')

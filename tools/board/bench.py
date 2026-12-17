@@ -2,6 +2,7 @@
 """Validate a sealed pair, replay its captured simulation, or run with an approved board profile."""
 import argparse
 import hashlib
+import multiprocessing
 import json
 import os
 from pathlib import Path
@@ -11,7 +12,7 @@ import subprocess
 import sys
 import time
 import select
-from tsi import TIMEOUT_PHASES, port, estimate, spi_estimate
+from tsi import run_loader, TIMEOUT_PHASES, port, estimate, spi_estimate
 
 MODEL = '6184baa9c659e76b5cc6c053dfd2dac0b04f77b9'
 ARMS = {'positive': 'EXACT', 'negative': 'MISMATCH'}
@@ -127,9 +128,40 @@ def bounded(argv, timeout, log, pump=None):
             pass
         proc.wait(timeout=5)
         raise
+    check_exit(code)
+
+
+def check_exit(code):
     if code in TIMEOUT_PHASES:
         raise TimeoutError(TIMEOUT_PHASES[code] + ' timeout, see loader log')
     require(code == 0, 'loader failed, see loader log')
+
+
+def _spi_worker(args, log_fd):
+    os.dup2(log_fd, 1)
+    os.dup2(log_fd, 2)
+    run_loader(args)
+
+
+def bounded_spi(args, timeout, log, pump):
+    # Linux, single-threaded parent. Only the child imports PyUSB and opens the FTDI.
+    worker = multiprocessing.get_context('fork').Process(target=_spi_worker, args=(args, log.fileno()))
+    deadline = time.monotonic() + timeout
+    worker.start()
+    try:
+        while worker.is_alive():
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError('SPI loader wall timeout')
+            pump(min(.05, left))
+        check_exit(worker.exitcode)
+    finally:
+        if worker.is_alive():
+            worker.kill()
+        worker.join(5)
+        if worker.is_alive():
+            raise TimeoutError('SPI worker cleanup timeout')
+        worker.close()
 
 
 def transport(m, profile):
@@ -170,9 +202,9 @@ def live(root, m, arm, profile, logdir):
             seconds = m['uart_tsi']['estimated_seconds']
             endpoint = cfg['port']
         require(budget > seconds, 'insufficient load budget')
-        command = [sys.executable, '-B', Path(__file__).with_name('tsi.py'), endpoint,
-                   elf, m['files'][arm+'.elf'], str(budget), str(run_seconds),
-                   digest(encoded), link]
+        command = [endpoint, elf, m['files'][arm+'.elf'], str(budget), str(run_seconds), digest(encoded), link]
+        if link == 'uart_tsi':
+            command = [sys.executable, '-B', Path(__file__).with_name('tsi.py'), *command]
         budget += run_seconds + 10 + sum(r['bytes'] for r in m['outputs'])/15000
     else:
         exe = path(cfg['executable'])
@@ -189,7 +221,8 @@ def live(root, m, arm, profile, logdir):
         with (logdir/(arm+'.loader')).open('xb') as stream, (logdir/(arm+'.uart')).open('xb') as transcript:
             require(digest(elf.read_bytes()) == m['files'][arm+'.elf'], 'ELF changed before load')
             try:
-                bounded(command, budget, stream, lambda left: uart.receive(left, transcript))
+                supervise = bounded_spi if link == 'spi_tsi' else bounded
+                supervise(command, budget, stream, lambda left: uart.receive(left, transcript))
             except BaseException:
                 # Preserve any bytes still queued at failure without masking the loader error.
                 try:

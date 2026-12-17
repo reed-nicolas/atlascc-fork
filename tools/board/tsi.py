@@ -166,6 +166,7 @@ def load(name, filename, expected, load_seconds, run_seconds, manifest_sha, link
     m = json.loads(encoded)
     require(image.header.e_entry == m['entry'] == 0x80000000 and rows == m['loads']
             and estimate(rows) == m['uart_tsi'], 'PT_LOAD mismatch')
+    require(all(0 < float(t) <= 7200 for t in (load_seconds, run_seconds)), 'invalid loader deadline')
     arm_timer(81, float(load_seconds))
     if link == 'spi_tsi':
         import spi_link
@@ -199,4 +200,7 @@ def run_loader(args):
 
 
 if __name__ == '__main__':
+    # Only the existing UART subprocess is a script. SPI has no command-line entry.
+    if len(sys.argv) != 8 or sys.argv[-1] != 'uart_tsi':
+        sys.exit('STOP use ./bench with a confirmed board profile')
     run_loader(sys.argv[1:])

@@ -1,4 +1,10 @@
 """Offline SPI identity, protocol and transport guard regressions."""
+import json
+import runpy
+import signal
+import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -33,6 +39,28 @@ class SPITests(unittest.TestCase):
         reader = patch.object(Path, 'read_text', read)
         reader.start()
         self.addCleanup(reader.stop)
+
+    def test_standalone_spi_refused(self):
+        elf = Path('images/two_mlp/positive.elf')
+        manifest = elf.with_name('manifest.json')
+        for budget in ('0', '60'):
+            argv = [tsi.__file__, json.dumps(CFG), str(elf), bench.digest(elf.read_bytes()),
+                    budget, '10', bench.digest(manifest.read_bytes()), 'spi_tsi']
+            with self.subTest(budget=budget), patch.object(sys, 'argv', argv), \
+                    patch('spi_link.connect', side_effect=AssertionError('standalone reached SPI')) as connect:
+                old = signal.getsignal(signal.SIGALRM)
+                try:
+                    with self.assertRaisesRegex(SystemExit, 'use ./bench'):
+                        runpy.run_path(tsi.__file__, run_name='__main__')
+                    connect.assert_not_called()
+                finally:
+                    signal.alarm(0)
+                    signal.signal(signal.SIGALRM, old)
+
+    def test_spi_parent_deadline(self):
+        with tempfile.TemporaryFile(dir='tmp') as log, patch('bench.run_loader', lambda args: time.sleep(10)):
+            with self.assertRaisesRegex(TimeoutError, 'SPI loader wall timeout'):
+                bench.bounded_spi([], .1, log, time.sleep)
 
     def test_misdirected(self):
         for key, value in [('product', 'Dual RS232-HS'), ('serial', 'OTHER'), ('idProduct', '6011'),
