@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 
 from scan import checked, offset, require, scan
+from tsi import estimate
 from bench import ARMS, MODEL, digest, validate, parse
 
 
@@ -47,7 +48,7 @@ def package(out, archive):
             and 0 <= flip['input_byte_offset'] < inp['bytes']
             and inp['address'] + flip['input_byte_offset'] == flip['address'], 'not an input mutation')
     files = {}
-    record = dict(name=out.name, transport=transport, placement=dep['placement'], settings=status['settings'],
+    record = dict(name=out.name, transport='uart_tsi' if spi else 'jtag', atlascc_transport=transport, placement=dep['placement'], settings=status['settings'],
                   window=dep['window'], host=dep['host_allocation'], max_polls=dep['max_polls'],
                   timeout_cycles=info['platform_assumptions']['timeout_cycles'],
                   revisions=sources, model_binary=c['model_checkout']['binary_sha256'],
@@ -87,6 +88,8 @@ def package(out, archive):
         require(rows == record['loads'] and len(images) == record['image_count'], 'arm geometry')
         meta = read(elf.parent/'manifest.json')['sizes']['chip']
         add(arm+'.elf', elf, meta['sha256'])
+        if spi:
+            record['uart_tsi'] = estimate(rows)
         if spi and pos:
             require(loader['image']['sha256'] == meta['sha256'] and loader['entry'] == record['entry'],
                     'loader/ELF mismatch')
@@ -102,6 +105,8 @@ def package(out, archive):
             hashes[row['id']] = actual['sha256']
         record['arms'][arm] = dict(launches=a['launch_count'], cycles=a['total_cycles'],
                                    retired=a['total_instructions'], hashes=hashes)
+        if spi:
+            record['arms'][arm]['estimated_load_seconds'] = record['uart_tsi']['estimated_seconds']
         uart = out/'sim'/arm/'uart.log'
         if uart.exists():
             require(read(uart.parent/'run.json')['verdict'] == verdict, 'Spike failed')
@@ -109,7 +114,7 @@ def package(out, archive):
             parse(record, arm, uart.read_bytes(), simulation=True)
     validate(archive, record)
     (archive/'manifest.json').write_text(json.dumps(record, sort_keys=True, indent=2)+'\n')
-    print(out.name, transport, 'CLEAR', record['image_count'], 'images per arm', record['arms']['positive']['launches'],
+    print(out.name, record['transport'], 'CLEAR', record['image_count'], 'images per arm', record['arms']['positive']['launches'],
           'launches EXACT MISMATCH', flush=True)
 
 

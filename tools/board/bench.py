@@ -10,6 +10,8 @@ import signal
 import subprocess
 import sys
 import time
+import select
+from tsi import port, estimate
 
 MODEL = '6184baa9c659e76b5cc6c053dfd2dac0b04f77b9'
 ARMS = {'positive': 'EXACT', 'negative': 'MISMATCH'}
@@ -35,21 +37,21 @@ def digest(data):
 
 def validate(root, m):
     require(m['revisions']['ATLAS_PENGUIN_ROOT'] == MODEL and
-            m['transport'] in ('spi', 'jtag'), 'unsupported model or transport')
+            m['transport'] in ('uart_tsi', 'jtag'), 'unsupported model or transport')
     for name, sha in m['files'].items():
         require(re.fullmatch(r'[\w.-]+', name) and digest(path(root/name).read_bytes()) == sha, 'changed '+name)
     essential = {'positive.elf', 'negative.elf', 'check.json'}
-    essential.update(['loader.json', 'soc.json'] if m['transport'] == 'spi' else ['atlas-soc.cfg'])
+    essential.update(['loader.json', 'soc.json'] if m['transport'] == 'uart_tsi' else ['atlas-soc.cfg'])
     require(essential <= m['files'].keys(), 'missing package files')
     check = json.loads((root/'check.json').read_bytes())
     require(check['model_revision'] == MODEL and check['byte_flip'] == m['flip'], 'wrong qualification')
-    spi = m['transport'] == 'spi'
-    lo, hi = (0x80000000, 0xc0000000) if spi else (0x8000000, 0x8010000)
-    require(m['entry'] == lo and m['placement'] == ('oot_fixed_window' if spi else 'onchip'), 'wrong placement')
+    ddr = m['transport'] == 'uart_tsi'
+    lo, hi = (0x80000000, 0xc0000000) if ddr else (0x8000000, 0x8010000)
+    require(m['entry'] == lo and m['placement'] == ('oot_fixed_window' if ddr else 'onchip'), 'wrong placement')
     window = m['window']
-    require(window['address'] == (0x90000000 if spi else 0x200c0000), 'unexpected window')
+    require(window['address'] == (0x90000000 if ddr else 0x200c0000), 'unexpected window')
     end = window['address'] + window['bytes']
-    require(end <= (hi if spi else 0x20180000), 'window overflow')
+    require(end <= (hi if ddr else 0x20180000), 'window overflow')
     for addr, start, size, length, flags in m['loads']:
         require(0 <= size <= length and (lo <= addr < addr+length <= min(hi, window['address'])
                 or window['address'] <= addr < addr+length <= end), 'ELF exceeds board capacity')
@@ -65,6 +67,9 @@ def validate(root, m):
     require(digest(original) == m['files']['negative.elf'], 'negative ELF differs beyond declared input')
     for arm, verdict in ARMS.items():
         c, arm_info = check[arm], m['arms'][arm]
+        if ddr:
+            require(m['uart_tsi'] == estimate(m['loads']) and arm_info['estimated_load_seconds']
+                    == m['uart_tsi']['estimated_seconds'], 'load budget mismatch')
         require(c['result'] == verdict and c['run_status'] == c['bind_status'] == 0 and
                 c['launch_count'] == arm_info['launches'] > 0, 'unexecuted arm')
         require(len(c['outputs']) == len(m['outputs']) > 0, 'empty or missing output')
@@ -116,21 +121,22 @@ def live(root, m, arm, profile, logdir):
     require(profile['package'] in ('A2', 'A3') and type(profile['default_clock_hz']) is int
             and 0 < profile['default_clock_hz'] <= 0xffffffff, 'unconfirmed hardware')
     cfg = profile[link]
-    exe = path(cfg['executable'])
-    require(digest(exe.read_bytes()) == cfg['sha256'], 'unverified loader')
-    uart_path = path(profile['uart0'])
-    require(re.fullmatch(r'/dev/ttyUSB[0-9]+', str(uart_path)), 'use the verified SoC UART0 device')
+    uart_path = port(profile['uart0'], False)
     elf = path(root/(arm+'.elf'))
     entry = hex(m['entry'])
-    if link == 'spi':
-        require(profile['chip_ddr_test_passed'] is True and profile['spi_verified'] is True and
+    if link == 'uart_tsi':
+        require(profile['chip_ddr_test_passed'] is True and cfg['confirmed'] is True
+                and cfg['baud'] == 921600 and profile['serial_tl_hz'] > 0 and
                 profile['ddr_base'] == 0x80000000 and profile['usable_end'] >=
                 max(a+n for a, _, _, n, _ in m['loads']), 'DDR path unconfirmed or too small')
         require(re.fullmatch('[0-9a-f]{64}', profile['bitstream_sha256']) and profile['config'], 'missing FPGA identity')
-        require(isinstance(cfg['args'], list) and '{elf}' in cfg['args'], 'SPI adapter must load the selected ELF')
-        command = [exe, *(s.format(elf=elf, entry=entry) for s in cfg['args'])]
-        require(all(not DENIED.search(arg) for arg in command[1:]), 'restricted loader argument')
+        require(port(cfg['port'], True) != uart_path, 'TSI and console collide')
+        require(cfg['load_seconds'] > m['uart_tsi']['estimated_seconds'], 'insufficient load budget')
+        command = [sys.executable, '-B', Path(__file__).with_name('tsi.py'), cfg['port'],
+                   elf, m['files'][arm+'.elf']]
     else:
+        exe = path(cfg['executable'])
+        require(digest(exe.read_bytes()) == cfg['sha256'], 'unverified OpenOCD')
         require(re.fullmatch(r'[\w./-]+', str(elf)), 'unsafe Tcl path')
         command = [exe, '-c', 'gdb_port disabled; tcl_port disabled; telnet_port disabled',
                    '-f', root/'atlas-soc.cfg', '-c', f'init; reset halt; load_image {elf}; '
@@ -181,6 +187,10 @@ def main():
         print('LIVE', logdir, flush=True)
     results = {}
     for arm in ARMS:
+        if profile and m['transport'] == 'uart_tsi':
+            print(arm, 'Reset to fresh ROM wait per board procedure, then type READY within 120 s.', flush=True)
+            require(sys.stdin.isatty() and select.select([sys.stdin], [], [], 120)[0] and
+                    sys.stdin.readline().strip() == 'READY', 'reset unconfirmed')
         if profile:
             data = live(root, m, arm, profile, logdir)
         else:

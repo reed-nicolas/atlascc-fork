@@ -27,46 +27,76 @@ def main():
     m = json.loads((root/'manifest.json').read_text())
     bench.validate(root, m)
     with tempfile.TemporaryDirectory(dir='tmp') as d:
+        import threading
+        import select
+        import struct
+        import tsi
         log = Path(d)
         master, slave = pty.openpty()
-        device = os.ttyname(slave)
-        adapter = log/'adapter'
-        adapter.write_text('#!/usr/bin/env python3\n'
-                           'import sys, pathlib, socket\n'
-                           'elf = pathlib.Path(sys.argv[1])\n'
-                           'assert int(sys.argv[2],0) == 0x80000000\n'
-                           's = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)\n'
-                           's.sendto(elf.with_suffix(".uart").read_bytes(),sys.argv[3])\n')
-        adapter.chmod(0o700)
-        import socket
-        import threading
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-        sock.settimeout(5)
-        endpoint = str(log/'console')
-        sock.bind(endpoint)
-        profile = dict(package='A2', default_clock_hz=500000000, uart0='/dev/ttyUSB9999',
-                       chip_ddr_test_passed=True, spi_verified=True, config='TEST',
+        wire, board = pty.openpty()
+        console_name = '/dev/serial/by-id/usb-FTDI_Dual_RS232-HS-if01-port0'
+        tsi_name = '/dev/serial/by-id/usb-FTDI_SophiaLake_Bringup_Platform_D537BD-if01-port0'
+        for bad, fpga in [(console_name.replace('if01','if00'),False), (tsi_name,False),
+                          (console_name,True), ('/dev/ttyUSB0',False), (tsi_name.replace('if01','if00'),True)]:
+            reject(tsi.port, bad, fpga)
+        profile = dict(package='A2', default_clock_hz=500000000, uart0=console_name,
+                       chip_ddr_test_passed=True, config='TEST', serial_tl_hz=10000000,
                        bitstream_sha256='0'*64, ddr_base=0x80000000, usable_end=0xc0000000,
-                       spi=dict(executable=str(adapter.absolute()), sha256=bench.digest(adapter.read_bytes()),
-                                load_seconds=4, run_seconds=4, args=['{elf}', '{entry}', endpoint]))
+                       uart_tsi=dict(port=tsi_name, baud=921600, confirmed=True,
+                                     load_seconds=10, run_seconds=4))
+
+        def read(n):
+            data = b''
+            while len(data) < n:
+                assert select.select([wire], [], [], 5)[0], 'TSI idle'
+                data += os.read(wire, n-len(data))
+            return data
+
+        def emulate(arm, passed):
+            raw = (root/(arm+'.elf')).read_bytes()
+            for addr, start, size, mem, _ in m['loads']:
+                expected = raw[start:start+size]+bytes(mem-size)
+                for i in range(0, mem, 1024):
+                    part = expected[i:i+1024]
+                    assert struct.unpack('<IQQ', read(20)) == (1, addr+i, len(part)//4-1)
+                    assert read(len(part)) == part
+                for i in (0, mem-4):
+                    assert struct.unpack('<IQQ', read(20)) == (0, addr+i, 0)
+                    os.write(wire, expected[i:i+4])
+            assert struct.unpack('<IQQQ',read(28)) == (1,0x1000,1,0x80000000)
+            assert struct.unpack('<IQQI',read(24)) == (1,0x02000000,0,1)
+            os.write(master, (root/(arm+'.uart')).read_bytes())
+            passed.append(True)
+
+        actual = bench.bounded
+        def substitute_usb(argv, timeout, stream):
+            # Replace only udev lookup in the isolated process. Real pyserial, TSI and ELF parser.
+            fixture = ('import sys,tsi; tsi.port=lambda name,fpga:sys.argv[1]; tsi.load(*sys.argv[2:])')
+            env_path = str(Path(__file__).absolute().parent)
+            with patch.dict(os.environ, PYTHONPATH=env_path+os.pathsep+os.environ.get('PYTHONPATH','')):
+                actual([sys.executable,'-B','-c',fixture,os.ttyname(board), *argv[3:]],timeout,stream)
+
         try:
-            with patch('uart.UART', side_effect=lambda name, baud: UART(device, baud)):
+            with patch('bench.port', side_effect=lambda name, fpga: os.ttyname(board if fpga else slave)), \
+                 patch('bench.bounded', side_effect=substitute_usb):
                 for arm in bench.ARMS:
-                    sender = threading.Thread(target=lambda: os.write(master, sock.recv(65536)))
+                    passed = []
+                    sender = threading.Thread(target=emulate, args=(arm,passed),daemon=True)
                     sender.start()
                     data = bench.live(root, m, arm, profile, log)
                     sender.join(5)
+                    assert passed == [True]
                     print('PTY', arm, bench.parse(m, arm, data, True))
-                reject(bench.live, root, m, 'positive', dict(profile, spi_verified=False), log)
-            console = UART(device, 115200)
+                reject(bench.live, root, m, 'positive', dict(profile, chip_ddr_test_passed=False), log)
+                reject(bench.live, root, m, 'positive', dict(profile, usable_end=0x90000000), log)
+            console = UART(os.ttyname(slave), 115200)
             try:
                 reject(console.records, .05, io.BytesIO())
             finally:
                 console.close()
         finally:
-            sock.close()
-            os.close(master)
-            os.close(slave)
+            for fd in [master,slave,wire,board]:
+                os.close(fd)
         with (log/'timeout').open('wb') as stream:
             reject(bench.bounded, [sys.executable, '-c', 'import time; time.sleep(60)'], .1, stream)
             reject(bench.bounded, ['/usr/bin/false'], 1, stream)

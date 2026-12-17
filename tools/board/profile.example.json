@@ -11,14 +11,14 @@
   "config": null,
   "bitstream_sha256": null,
   "chip_ddr_test_passed": false,
-  "spi_verified": false,
   "ddr_base": null,
   "usable_end": null,
-  "spi": {
-    "executable": null,
-    "sha256": null,
-    "args": [],
-    "load_seconds": 900,
-    "run_seconds": 600
+  "serial_tl_hz": null,
+  "uart_tsi": {
+    "port": null,
+    "baud": 921600,
+    "confirmed": false,
+    "load_seconds": 2400,
+    "run_seconds": 120
   }
 }
