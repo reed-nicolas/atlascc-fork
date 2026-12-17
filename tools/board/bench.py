@@ -12,7 +12,7 @@ import subprocess
 import sys
 import time
 import select
-from tsi import run_loader, TIMEOUT_PHASES, port, estimate, spi_estimate
+from tsi import output_seconds, run_loader, TIMEOUT_PHASES, port, estimate, spi_estimate
 
 MODEL = '6184baa9c659e76b5cc6c053dfd2dac0b04f77b9'
 ARMS = {'positive': 'EXACT', 'negative': 'MISMATCH'}
@@ -203,7 +203,7 @@ def live(root, m, arm, profile, logdir):
             endpoint = cfg['port']
         require(budget > seconds, 'insufficient load budget')
         command = [endpoint, elf, m['files'][arm+'.elf'], str(budget), str(run_seconds), digest(encoded), link]
-        budget += run_seconds + 10 + sum(r['bytes'] for r in m['outputs'])/15000
+        budget += run_seconds + output_seconds(m)
     else:
         exe = path(cfg['executable'])
         require(digest(exe.read_bytes()) == cfg['sha256'], 'unverified OpenOCD')

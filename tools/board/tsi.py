@@ -127,6 +127,10 @@ def program(tsi, raw, rows, boot='entry_msip'):
     tsi.write_word(0x02000000, 1)
 
 
+def output_seconds(m):
+    return 10 + 2 * sum(r['bytes'] for r in m['outputs']) / 15000
+
+
 def finish(tsi, m, arm, seconds):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
@@ -137,23 +141,35 @@ def finish(tsi, m, arm, seconds):
         if value:
             if value != 1:
                 raise ValueError(f'bad tohost {value:#x}')
-            arm_timer(83, 10 + sum(r['bytes'] for r in m['outputs'])/15000)
+            budget = output_seconds(m)
+            arm_timer(83, budget)
+            deadline = time.monotonic() + budget
             print('tohost=1', flush=True)
             break
         time.sleep(.02)
     else:
         raise TimeoutError('execution timeout waiting for tohost')
-    for row in m['outputs']:
-        h = hashlib.sha256()
-        for i in range(0, row['bytes'], 1024):
-            n = min(1024, row['bytes']-i)
-            data = tsi.read_bytes(row['address']+i, n)
-            if len(data) != n:
-                raise TimeoutError('short DDR output read')
-            h.update(data)
-        print('DDR', row['id'], h.hexdigest(), flush=True)
-        if h.hexdigest() != m['arms'][arm]['hashes'][row['id']]:
-            raise ValueError(f"{arm} DDR output {row['id']} differs from qualified arm")
+    # __wrap_main publishes tohost before sweeping L1. Require two complete
+    # consecutive matches against this arm under one non-renewable deadline.
+    stable = 0
+    while stable < 2:
+        mismatch = None
+        for row in m['outputs']:
+            h = hashlib.sha256()
+            for i in range(0, row['bytes'], 1024):
+                n = min(1024, row['bytes']-i)
+                data = tsi.read_bytes(row['address']+i, n)
+                if len(data) != n:
+                    raise TimeoutError('short DDR output read')
+                h.update(data)
+            print('DDR', row['id'], h.hexdigest(), flush=True)
+            if h.hexdigest() != m['arms'][arm]['hashes'][row['id']]:
+                mismatch = row['id']
+        stable = stable + 1 if mismatch is None else 0
+        if stable < 2:
+            if time.monotonic() + .02 >= deadline:
+                raise ValueError(f"{arm} DDR output {mismatch or 'unstable'} differs from qualified arm")
+            time.sleep(.02)
 
 
 @contextmanager

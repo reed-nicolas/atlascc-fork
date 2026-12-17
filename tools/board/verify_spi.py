@@ -15,7 +15,7 @@ import tsi
 from test_spi import CFG, usb_device
 
 
-def exchanges(root, arm, m, console, boot):
+def exchanges(root, arm, m, console, boot, fault):
     raw = (root / (arm + '.elf')).read_bytes()
     for phase in ('write', 'verify'):
         for addr, start, size, length, _ in m['loads']:
@@ -28,7 +28,7 @@ def exchanges(root, arm, m, console, boot):
     os.write(console, (root / (arm + '.uart')).read_bytes())
     for value in (0, 1):
         yield 'execution', m['tohost'], struct.pack('<Q', value)
-    for row in m['outputs']:
+    for row in m['outputs'] * (100 if fault == 'corrupt' else 2):
         data = (root / f"{arm}-{row['index']}.bin").read_bytes()
         for i in range(0, len(data), 1024):
             yield 'DDR output', row['address']+i, data[i:i+1024]
@@ -40,7 +40,7 @@ def child(console, fault, args):
     m = json.loads((elf.parent/'manifest.json').read_bytes())
     cfg = json.loads(args[0])
     assert args[-1] == 'spi_tsi'
-    script = exchanges(elf.parent, elf.stem, m, console, cfg['boot'])
+    script = exchanges(elf.parent, elf.stem, m, console, cfg['boot'], fault)
     device = usb_device()
     totals = {'write': 0, 'verify': 0}
 
@@ -120,6 +120,8 @@ def child(console, fault, args):
     with patch('spi_link.identity', return_value=(1, 7, (2, 3))), \
          patch('usb.core.find', return_value=[device]), patch('usb.util.dispose_resources'), \
          patch('pyftdi.spi.Ftdi', EmulatedFTDI), patch('tsi.arm_timer', deadline):
+        if fault == 'corrupt':
+            tsi.output_seconds = lambda m: .1
         tsi.run_loader(args)
     assert next(script, None) is None
     estimate = tsi.spi_estimate(m['loads'], cfg['clock_hz'], cfg['boot'])

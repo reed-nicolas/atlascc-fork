@@ -74,7 +74,7 @@ def main(name):
             for value in (0,1):
                 assert struct.unpack('<IQQ', read(20)) == (0,m['tohost'],1)
                 os.write(wire,struct.pack('<Q',value))
-            for row in m['outputs']:
+            for row in m['outputs'] * 2:
                 expected = (root/f"{arm}-{row['index']}.bin").read_bytes()
                 for i in range(0,len(expected),1024):
                     part = expected[i:i+1024]
@@ -95,7 +95,8 @@ def main(name):
             return bytes(n-1)+b'X'
         link.read_bytes.side_effect = corrupt
         try:
-            reject(tsi.finish, link, m, 'positive', .1)
+            with patch('tsi.output_seconds', return_value=.05):
+                reject(tsi.finish, link, m, 'positive', .1)
         finally:
             import signal
             signal.alarm(0)

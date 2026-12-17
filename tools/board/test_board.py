@@ -95,12 +95,23 @@ class TransportTests(unittest.TestCase):
         link.write_word.assert_not_called()
 
     @patch('signal.setitimer')
-    def test_wrong_output(self, timer):
+    def test_delayed_writeback(self, timer):
+        m = dict(tohost=8, outputs=[dict(id='projection', address=16, bytes=4)],
+                 arms={'positive':dict(hashes={'projection':hashlib.sha256(b'PASS').hexdigest()})})
+        link = Mock()
+        link.read_bytes.side_effect = [(1).to_bytes(8,'little'), b'OLD!', b'PASS', b'OLD!', b'PASS', b'PASS']
+        tsi.finish(link, m, 'positive', 1)
+        self.assertEqual(link.read_bytes.call_count, 6)
+        timer.assert_called_once()
+
+    @patch('signal.setitimer')
+    @patch('tsi.output_seconds', return_value=.05)
+    def test_wrong_output(self, budget, timer):
         for arm in ('positive', 'negative'):
             m = dict(tohost=8, outputs=[dict(id='projection', address=16, bytes=4)],
                      arms={arm: dict(hashes={'projection': hashlib.sha256(b'PASS').hexdigest()})})
             link = Mock()
-            link.read_bytes.side_effect = [(1).to_bytes(8, 'little'), b'FAIL']
+            link.read_bytes.side_effect = lambda a, n: (1).to_bytes(8, 'little') if a == 8 else b'FAIL'
             with self.assertRaisesRegex(ValueError, arm + '.*projection'):
                 tsi.finish(link, m, arm, 1)
 
