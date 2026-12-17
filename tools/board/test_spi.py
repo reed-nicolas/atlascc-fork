@@ -146,6 +146,15 @@ class SPITests(unittest.TestCase):
         self.assertEqual(port.exchange.call_count, 3)
         ctrl.close.assert_called_once()
 
+    def test_example_transport(self):
+        profile = json.loads(Path(__file__).with_name('profile.example.json').read_bytes())
+        image = {'transport': 'uart_tsi'}
+        self.assertEqual(bench.transport(image, profile), 'spi_tsi')
+        self.assertIs(profile['chip_ddr_test_passed'], False)
+        for link in ('spi_tsi', 'uart_tsi'):
+            self.assertIs(profile[link]['confirmed'], False)
+        self.assertEqual(bench.transport(image, dict(profile, ddr_transport='uart_tsi')), 'uart_tsi')
+
     def test_transport(self):
         m = {'transport':'uart_tsi'}
         self.assertEqual(bench.transport(m, {'ddr_transport':'spi_tsi'}), 'spi_tsi')

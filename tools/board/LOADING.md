@@ -4,14 +4,24 @@
 
 ## Six questions for Emma
 
-1. UART-TSI at 921600 or FTDI SPI TSI? We can drive either offline. Which FPGA FTDI serial and channel, and for SPI which SCK and CS? Does ROM need the 64-bit entry write at 0x1000 then hart0 MSIP (`entry_msip`), or just MSIP (`msip_only`)?
+1. Can you confirm Friday’s bitstream has the FTDI SPI TSI client on FPGA channel B? Which FTDI serial, SCK in Hz and CS should we use? Does ROM require the 64-bit entry write at 0x1000 then hart0 MSIP (`entry_msip`) or MSIP alone (`msip_only`)? UART-TSI at 921600 is the fallback only if you confirm that build.
 2. Which bitstream, SHA-256, Chipyard config and build revision for A2/A3 on Puffin? Who checks pin constraints, reset routing, DONE and VIO after flashing?
 3. What is the serial-TL frequency for that build?
 4. How much DRAM is accessible from 0x80000000? Where is the first reservation or alias?
 5. Who programs the Si5351 over I²C, in which order relative to flash and reset, to what core Hz and how do we verify it? We need measured default_clock_hz for UART0 baud and clock-based JTAG timeout. DDR now has its own wall deadline.
 6. What exact controls, pulse sequence and observable ROM-wait indication restore a clean hart, caches and cleared MSIP after flash and between **every** DDR arm? What survives that reset? Confirm the address, boot sequence and how to recover from a stalled access.
 
-**Needs from Nicolas** Name the Linux x86-64 lab host and operator, arrange device permissions and run this rehearsal there before GO. The host is still unknown. From a fresh directory containing only the archive and reviewed receipt, compare the receipt with the approved fork, then run with Python 3.10+ and stop on any error.
+## Nicolas’s rehearsal on bwrc-lab01
+
+Run locally as your own user on bwrc-lab01 (Linux x86-64, Python 3.10+). The compute hosts cannot SSH there. Stop on a failed check.
+
+- Compare the archive receipt with the approved fork. Run `sha256sum -c Puffin.tar.gz.sha256`, unpack in a fresh directory using the steps below, enter Puffin and match `sha256sum images/index.json` to RUNBOOK.md.
+- Run `./bench two_mlp` offline. Expect SPIKE REPLAY with EXACT then MISMATCH.
+- Check bundled PyUSB and the native libusb backend with `PYTHONPATH="$PWD/runtime" python3 -BS -c 'import usb.core, usb.backend.libusb1 as u; assert u.get_backend() is not None'`.
+- At authorized connection, check the cable map against `lsusb -t` and `lsusb -v -d 0403:6010`. Require one SoC Dual RS232-HS and readable UART0 if01. Set FPGA_USB to the confirmed FPGA node (e.g. /dev/bus/usb/001/007) and run `test -r "$FPGA_USB" && test -w "$FPGA_USB"`. Ask the lab owner for scoped udev access if missing.
+
+<details>
+<summary>Unpack the verified archive and replay offline</summary>
 
 ```sh
 set -eu
@@ -37,7 +47,9 @@ unset PYTHONPATH
 PYTHONPATH="$PWD/runtime" python3 -BS -c 'import usb.core, usb.backend.libusb1 as u, pyftdi.spi, pyuartsi; assert u.get_backend() is not None'
 ```
 
-At authorized connection check `lsusb -t` and `lsusb -v -d 0403:6010` against the cable map. Require exactly one SoC Dual RS232-HS and verify its by-id if01 tty is readable. For SPI set FPGA_USB to the **FPGA** bus/device node (e.g. /dev/bus/usb/001/007) and require `test -r "$FPGA_USB" && test -w "$FPGA_USB"`. Ask the lab owner for scoped udev access if missing. For UART set TSI_PORT to the independently verified SophiaLake FPGA if01 by-id path. Check its tty and timer access below. Use only the lab-authorized account, with no other user of this adapter. No changes to UART0 or JTAG.
+</details>
+
+**UART fallback only** Set TSI_PORT to the independently verified SophiaLake FPGA if01 by-id path. Check its tty and timer access below. Use only the lab-authorized account, with no other user of this adapter. No changes to UART0 or JTAG.
 
 ```sh
 set -eu
@@ -62,13 +74,13 @@ grep -x 1 "$timer"
 
 Use Bash for the UART check. The runner rechecks the FPGA tty timer before opening. The Linux FTDI serial driver exposes this separate UART setting. A 16 ms delay on each of 49,580 reads per arm would add 26.4 minutes per decoder pair. PyFtdi 0.56.0 warns of data loss below its **MPSSE** default of 16 ms (bundled runtime/pyftdi/ftdi.py lines 689 and 716–718). SPI requests and verifies 16 ms through USB control transfers. Stop for either failed check. Measure actual verified load seconds in each loader log before committing to a long pair.
 
-**Optional JTAG** The atlascc src/atlascc/runner/openocd-builds.json Linux entry pins conda-forge linux-64 `openocd=0.12.0=h6376dc9_0`. Stage with its libraries on the named host if available. Set OPENOCD to the absolute binary path. Require `sha256sum "$OPENOCD"` to equal `37be76bfaaaa8c9e57ad70a6130eb7420ead18ebc65aede1399c2eafd36fdb5b`, then check `ldd "$OPENOCD"` for missing libraries and `timeout 5s "$OPENOCD" --version` for 0.12.0-gc66e1e0-dirty. Skip if missing, ambiguous or unverified, including the sealed Albatross wiring assumptions and 2000 kHz adapter speed on Puffin. DDR uses no OpenOCD.
+**Optional JTAG** The atlascc src/atlascc/runner/openocd-builds.json Linux entry pins conda-forge linux-64 `openocd=0.12.0=h6376dc9_0`. Stage with its libraries on bwrc-lab01 if available. Set OPENOCD to the absolute binary path. Require `sha256sum "$OPENOCD"` to equal `37be76bfaaaa8c9e57ad70a6130eb7420ead18ebc65aede1399c2eafd36fdb5b`, then check `ldd "$OPENOCD"` for missing libraries and `timeout 5s "$OPENOCD" --version` for 0.12.0-gc66e1e0-dirty. Skip if missing, ambiguous or unverified, including the sealed Albatross wiring assumptions and 2000 kHz adapter speed on Puffin. DDR uses no OpenOCD.
 
 **Board team before any smoke** READ nov24/puffin/BRINGUP-PLAN.md lines 27, 31 and 51–61. U3 has no guaranteed power-up frequency. With power off check the onboard path R30 fitted, R28 open and P1 empty. Stop for another population. Confirm rails, switches, XDC and reset routing with the team. Have them program Emma's approved image on xc7a100t_0, verify DONE and remeasure VIO. Confirm Si5351 lock and frequency on CLKGEN_BUF_TP and CLK_IN_TP with a scope or counter. After clock setup require a new reset pulse, toggling CLK_OUT_TP and Emma's ROM-wait indication. The earlier plan suggests PC 0x10038 if debug is available. Never infer a clean reset from MSIP or reuse the simulated 500 MHz assumption.
 
 **DDR hello on either link** Use the bundle alone for all runner steps. Fill the selected profile including `boot`, set its confirmed flag and leave chip_ddr_test_passed false. Run `./bench two_mlp --live board.json`. At every prompt reset per Emma and type a fresh READY within 120 s. The full write and readback of all segments at and above 0x80000000 is the scratch check. Only success releases hart0. Look for PT_LOAD, hart0 MSIP sent, tohost=1 and two matching DDR op7_0 reads in each loader log. Both UARTs must show STATUS 0, LAUNCHES 1, HASH op7_0 (positive e494de1c…, negative 92cf75f6…) and COMPLETE. Expect EXACT then MISMATCH. Only then set chip_ddr_test_passed true. No separate diagnostic or FESVR is needed. Stop on failure, save runs/, recheck identity, boot, clock and memory with Emma, reset and repeat hello with the flag false. Repeat after any link or board change.
 
-**DDR decision** Set `ddr_transport` in board.json from Emma's answer. Use `uart_tsi` for the recorded FPGA UART link or `spi_tsi` for George's FTDI SPI link. Neither is verified on Friday's hardware. Both use the FPGA FT2232H channel B and a separate SoC UART0. Stop on any other wiring, ambiguous identity, unsupported clock, alias or timeout. Keep USB connections fixed. Do not run FTDI probes against JTAG.
+**DDR decision** Keep the example’s `ddr_transport` set to `spi_tsi` for the default SPI link. Select `uart_tsi` only for Emma’s confirmed fallback, then repeat the DDR hello. Neither is verified on Friday's hardware. Both use the FPGA FT2232H channel B and a separate SoC UART0. Stop on any other wiring, ambiguous identity, unsupported clock, alias or timeout. Keep USB connections fixed. Do not run FTDI probes against JTAG.
 
 ## SPI TSI • READ and emulated offline
 

@@ -22,7 +22,7 @@
     "load_seconds": 2400,
     "run_seconds": 3600
   },
-  "ddr_transport": null,
+  "ddr_transport": "spi_tsi",
   "spi_tsi": {
     "usb_path": null,
     "serial": null,
