@@ -41,7 +41,7 @@ class TransportTests(unittest.TestCase):
         for fpga, product, serial in [(False, 'Dual RS232-HS', ''), (True, 'SophiaLake Bringup Platform', 'D537BD')]:
             name = '/dev/serial/by-id/usb-FTDI_' + product.replace(' ', '_')
             name += ('_' + serial if serial else '') + '-if01-port0'
-            attrs = dict(busnum='1', devnum='4', dev='188:7', bInterfaceNumber='01', product=product,
+            attrs = dict(busnum='1', devnum='4', latency_timer='1', dev='188:7', bInterfaceNumber='01', product=product,
                          idVendor='0403', idProduct='6010', serial=serial)
 
             def read(path):
@@ -53,6 +53,12 @@ class TransportTests(unittest.TestCase):
                     patch.object(Path, 'stat', return_value=Mock(st_mode=0o020600, st_rdev=os.makedev(188, 7))), \
                     patch.object(Path, 'read_text', read), patch.object(Path, 'iterdir', return_value=[Path('1-3')]):
                 self.assertEqual(tsi.port(name, fpga), '/dev/ttyUSB7')
+                with patch.dict(attrs, latency_timer='16'):
+                    if fpga:
+                        with self.assertRaisesRegex(ValueError, 'latency_timer'):
+                            tsi.port(name, True)
+                    else:
+                        self.assertEqual(tsi.port(name, False), '/dev/ttyUSB7')
                 for key, bad in [('bInterfaceNumber', '00'), ('product', 'Wrong product'),
                                  ('dev', '188:8'), ('idVendor', '1234'), ('idProduct', '1234'),
                                  ('serial', 'stale')]:

@@ -43,7 +43,7 @@ class SPITests(unittest.TestCase):
             mock = patch(target, return_value=result)
             self.addCleanup(mock.stop)
             self.controller = mock.start()
-        self.controller.return_value.ftdi.get_latency_timer.return_value = 1
+        self.controller.return_value.ftdi.get_latency_timer.return_value = 16
         original = Path.read_text
         def read(attr, *args, **kwargs):
             if not str(attr).startswith('/sys/bus/usb/'):
@@ -121,7 +121,7 @@ class SPITests(unittest.TestCase):
 
     def test_configuration_readback(self):
         ctrl = self.controller.return_value
-        for hz, latency in [(6000000, 1), (10000000, 16)]:
+        for hz, latency in [(6000000, 16), (10000000, 1)]:
             ctrl.frequency = hz
             ctrl.ftdi.get_latency_timer.return_value = latency
             with self.assertRaises(ValueError):
@@ -141,7 +141,7 @@ class SPITests(unittest.TestCase):
         with spi_link.connect(CFG) as client:
             with self.assertRaisesRegex(ValueError, 'readback failed at 0x80000000'):
                 tsi.program(client, b'AAAABBBB', [(0x80000000,0,4,8,7),(0x90000000,4,4,4,6)], 'entry_msip')
-        ctrl.configure.assert_called_once_with(self.usb, interface=2, frequency=10000000, latency=1)
+        ctrl.configure.assert_called_once_with(self.usb, interface=2, frequency=10000000, latency=16)
         ctrl.get_port.assert_called_once_with(cs=0, freq=10000000, mode=0)
         self.assertEqual(port.exchange.call_count, 3)
         ctrl.close.assert_called_once()

@@ -52,12 +52,12 @@ def child(console, fault, args):
 
         def open_mpsse_from_device(self, usb, interface, frequency, **kwargs):
             assert usb is device and interface == 2 and frequency == CFG['clock_hz']
-            assert kwargs["latency"] == 1
+            assert kwargs["latency"] == 16
             self.is_connected = True
             return frequency
 
         def get_latency_timer(self):
-            return 1
+            return 16
 
         def enable_adaptive_clock(self, enabled):
             assert not enabled

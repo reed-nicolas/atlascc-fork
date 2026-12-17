@@ -77,7 +77,11 @@ def port(name, fpga):
     identity = actual + ('_' + serial if serial else '')
     if not name.endswith('_' + identity + '-if01-port0') or os.readlink(name) != target:
         raise ValueError('stale USB link for ' + name)
-    if not fpga:
+    if fpga:
+        timer = Path('/sys/bus/usb-serial/devices') / device.name / 'latency_timer'
+        if timer.read_text().strip() != '1':
+            raise ValueError('UART-TSI requires latency_timer = 1 ms on ' + str(device))
+    else:
         unique_soc(usb)
     return str(device)
 

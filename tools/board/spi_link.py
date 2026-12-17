@@ -81,12 +81,12 @@ def connect(cfg):
         hz = cfg['clock_hz']
         controller = SpiController()
         try:
-            controller.configure(device, interface=2, frequency=hz, latency=1)
-            if controller.ftdi.get_latency_timer() != 1:
-                raise ValueError('SPI latency timer did not read back 1 ms')
+            controller.configure(device, interface=2, frequency=hz, latency=16)
+            if controller.ftdi.get_latency_timer() != 16:
+                raise ValueError('SPI latency timer did not read back 16 ms')
             if controller.frequency != hz:
                 raise ValueError(f'FTDI cannot generate the confirmed {hz} Hz exactly')
-            print('SPI', spi_pin.REVISION, cfg['usb_path'], 'channel B, latency 1 ms, Hz', hz, flush=True)
+            print('SPI', spi_pin.REVISION, cfg['usb_path'], 'channel B, latency 16 ms, Hz', hz, flush=True)
             yield BoardSPI(controller.get_port(cs=0, freq=hz, mode=0))
         finally:
             controller.close()
