@@ -1,5 +1,8 @@
 """SophiaLake UART-TSI loader. The parent enforces a hard wall deadline."""
 import os
+import time
+import signal
+import hashlib
 import re
 import sys
 from pathlib import Path
@@ -25,10 +28,12 @@ def estimate(rows):
     if any(address % 4 or length % 4 for address, _, _, length, _ in rows):
         raise ValueError('unaligned TSI segment')
     chunks = sum((size + 1023)//1024 for size in sizes)
-    # 20-byte headers, first and last word readback per segment, two boot writes.
-    wire = sum(sizes) + 20*chunks + 48*len(rows) + 52
+    # 20-byte header per 1 KiB request and two boot writes.
+    write = sum(sizes) + 20*chunks + 52
+    wire = write + sum(sizes) + 20*chunks
     return dict(baud=921600, chunk_bytes=1024, chunks=chunks, file_bytes=sum(row[2] for row in rows),
-                memory_bytes=sum(sizes), wire_bytes=wire, estimated_seconds=round(wire/90000, 3))
+                memory_bytes=sum(sizes), wire_bytes=wire, write_seconds=round(write/90000, 3),
+                estimated_seconds=round(wire/90000, 3))
 
 
 def program(tsi, raw, rows):
@@ -38,15 +43,45 @@ def program(tsi, raw, rows):
             n = min(1024, length-i)
             chunk = raw[offset+i:offset+min(size,i+n)].ljust(n, b'\0')
             tsi.write_bytes(addr+i, chunk)
-        for i in (0, length-4):
-            want = raw[offset+i:offset+min(size,i+4)].ljust(4, b'\0')
-            if tsi.read_bytes(addr+i, 4) != want:
+        for i in range(0, length, 1024):
+            n = min(1024, length-i)
+            want = raw[offset+i:offset+min(size,i+n)].ljust(n, b'\0')
+            if tsi.read_bytes(addr+i, n) != want:
                 raise ValueError(f'TSI readback failed at {addr+i:#x}')
     tsi.write_longword(0x1000, 0x80000000)
     tsi.write_word(0x02000000, 1)
 
 
-def load(name, filename, expected):
+def finish(tsi, m, arm, seconds):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        reply = tsi.read_bytes(m['tohost'], 8)
+        if len(reply) != 8:
+            raise TimeoutError('short tohost read')
+        value = int.from_bytes(reply, 'little')
+        if value:
+            if value != 1:
+                raise ValueError(f'bad tohost {value:#x}')
+            signal.setitimer(signal.ITIMER_REAL, 10 + sum(r['bytes'] for r in m['outputs'])/15000)
+            print('tohost=1', flush=True)
+            break
+        time.sleep(.02)
+    else:
+        raise TimeoutError('no tohost exit')
+    for row in m['outputs']:
+        h = hashlib.sha256()
+        for i in range(0, row['bytes'], 1024):
+            n = min(1024, row['bytes']-i)
+            data = tsi.read_bytes(row['address']+i, n)
+            if len(data) != n:
+                raise TimeoutError('short DDR output read')
+            h.update(data)
+        print('DDR', row['id'], h.hexdigest(), flush=True)
+        if h.hexdigest() != m['arms'][arm]['hashes'][row['id']]:
+            raise ValueError('DDR output differs from qualified arm')
+
+
+def load(name, filename, expected, load_seconds, run_seconds, manifest_sha):
     from bench import path, digest, require
     from elftools.elf.elffile import ELFFile
     from pyuartsi import UARTTSI
@@ -59,16 +94,22 @@ def load(name, filename, expected):
     image = ELFFile(io.BytesIO(raw))
     rows = [[s[k] for k in ('p_paddr','p_offset','p_filesz','p_memsz','p_flags')]
             for s in image.iter_segments() if s['p_type'] == 'PT_LOAD']
-    m = json.loads(path(elf.parent/'manifest.json').read_bytes())
+    encoded = path(elf.parent/'manifest.json').read_bytes()
+    require(digest(encoded) == manifest_sha, 'manifest changed')
+    m = json.loads(encoded)
     require(image.header.e_entry == m['entry'] == 0x80000000 and rows == m['loads']
             and estimate(rows) == m['uart_tsi'], 'PT_LOAD mismatch')
+    signal.alarm(int(load_seconds))
     tsi = UARTTSI(port(name, True), 921600)
     serial = tsi.ser.ser
     try:
         serial.timeout = serial.write_timeout = 5
         program(tsi, raw, rows)
         serial.flush()
+        signal.setitimer(signal.ITIMER_REAL, float(run_seconds))
         print('hart0 MSIP sent', flush=True)
+        finish(tsi, m, elf.stem, float(run_seconds))
+        signal.alarm(0)
     finally:
         serial.close()
 

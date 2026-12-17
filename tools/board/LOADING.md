@@ -23,7 +23,7 @@ timeout -k 2s 1800s python -m pyuartsi --port "$TSI_PORT" --baudrate 921600 --el
 
 Use `--fesvr` only for programs needing host service. The kits report over UART0 and signal exit via tohost. They require no syscall server. The Nov 10 parameters ELF reportedly took about nine minutes.
 
-**READ** The survey describes PT_LOAD in 1,024-byte chunks. The [pyuartsi 2026.1.20 wheel](https://pypi.org/project/pyuartsi/2026.1.20/) SHA-256 2548c8601cef710682be47e4932407bbe3665a040cf743557f43acb410befef7 actually iterates addressed SHT_PROGBITS in uart_tsi.py lines 301–322. The runner uses UARTTSI.write_bytes on PT_LOAD physical addresses in 1,024-byte chunks including zero tails, then writes 0x80000000 to 0x1000 (64 bit) and 1 to 0x02000000 (32 bit) like __main__.py --hart0_msip. Before each arm restore a clean reset state, including caches and MSIP, waiting in ROM. MSIP alone does not reset a finished hart.
+**READ** The survey describes PT_LOAD in 1,024-byte chunks. The [pyuartsi 2026.1.20 wheel](https://pypi.org/project/pyuartsi/2026.1.20/) SHA-256 2548c8601cef710682be47e4932407bbe3665a040cf743557f43acb410befef7 actually iterates addressed SHT_PROGBITS in uart_tsi.py lines 301–322. The runner uses UARTTSI.write_bytes on PT_LOAD physical addresses in 1,024-byte chunks including zero tails, reads back every chunk, then writes 0x80000000 to 0x1000 (64 bit) and 1 to 0x02000000 (32 bit) like __main__.py --hart0_msip. Before each arm restore a clean reset state, including caches and MSIP, waiting in ROM. MSIP alone does not reset a finished hart. Require tohost=1, matching DDR readbacks and a complete, matching UART0 transcript.
 
 ## Config evidence • READ
 

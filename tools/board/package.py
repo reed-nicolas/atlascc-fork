@@ -7,6 +7,7 @@ import subprocess
 
 from scan import checked, offset, require, scan
 from tsi import estimate
+from atlascc.runner.ddr import tohost
 from bench import ARMS, MODEL, digest, validate, parse
 
 
@@ -89,6 +90,9 @@ def package(out, archive):
         meta = read(elf.parent/'manifest.json')['sizes']['chip']
         add(arm+'.elf', elf, meta['sha256'])
         if spi:
+            exit_address = tohost(elf.read_bytes())
+            require(exit_address and record.get('tohost', exit_address) == exit_address, 'missing tohost')
+            record['tohost'] = exit_address
             record['uart_tsi'] = estimate(rows)
         if spi and pos:
             require(loader['image']['sha256'] == meta['sha256'] and loader['entry'] == record['entry'],

@@ -55,6 +55,9 @@ def validate(root, m):
     for addr, start, size, length, flags in m['loads']:
         require(0 <= size <= length and (lo <= addr < addr+length <= min(hi, window['address'])
                 or window['address'] <= addr < addr+length <= end), 'ELF exceeds board capacity')
+    if ddr:
+        require(any(a <= m['tohost'] and m['tohost'] + 8 <= a+n and f & 2
+                    for a, _, _, n, f in m['loads']), 'tohost outside writable memory')
     require(0 < m['timeout_cycles'] <= 12000000000, 'invalid cycle timeout')
     require(0 < m['max_polls'] <= 10000000, 'invalid poll bound')
     flip = m['flip']
@@ -62,6 +65,11 @@ def validate(root, m):
     require([s+flip['address']-a for a, s, n, _, _ in m['loads'] if a <= flip['address'] < a+n] == [off],
             'input byte outside load')
     original = bytearray((root/'positive.elf').read_bytes())
+    if ddr:
+        for a, start, n, length, _ in m['loads']:
+            if a <= m['tohost'] < a + length:
+                i = m['tohost'] - a
+                require(not any(original[start+i:start+min(n,i+8)]), 'initial tohost must be zero')
     require(original[off] == flip['before_byte'] != flip['after_byte'], 'wrong mutation')
     original[off] = flip['after_byte']
     require(digest(original) == m['files']['negative.elf'], 'negative ELF differs beyond declared input')
@@ -121,9 +129,13 @@ def live(root, m, arm, profile, logdir):
     require(profile['package'] in ('A2', 'A3') and type(profile['default_clock_hz']) is int
             and 0 < profile['default_clock_hz'] <= 0xffffffff, 'unconfirmed hardware')
     cfg = profile[link]
+    encoded = path(root/'manifest.json').read_bytes()
+    require(json.loads(encoded) == m, 'manifest changed before load')
     uart_path = port(profile['uart0'], False)
     elf = path(root/(arm+'.elf'))
     entry = hex(m['entry'])
+    budget = cfg['load_seconds']
+    run_seconds = min(cfg['run_seconds'], m['timeout_cycles']/profile['default_clock_hz'])
     if link == 'uart_tsi':
         require(profile['chip_ddr_test_passed'] is True and cfg['confirmed'] is True
                 and cfg['baud'] == 921600 and profile['serial_tl_hz'] > 0 and
@@ -133,7 +145,9 @@ def live(root, m, arm, profile, logdir):
         require(port(cfg['port'], True) != uart_path, 'TSI and console collide')
         require(cfg['load_seconds'] > m['uart_tsi']['estimated_seconds'], 'insufficient load budget')
         command = [sys.executable, '-B', Path(__file__).with_name('tsi.py'), cfg['port'],
-                   elf, m['files'][arm+'.elf']]
+                   elf, m['files'][arm+'.elf'], str(budget), str(run_seconds),
+                   digest(encoded)]
+        budget += run_seconds + 10 + sum(r['bytes'] for r in m['outputs'])/15000
     else:
         exe = path(cfg['executable'])
         require(digest(exe.read_bytes()) == cfg['sha256'], 'unverified OpenOCD')
@@ -148,9 +162,17 @@ def live(root, m, arm, profile, logdir):
         uart.clear()
         with (logdir/(arm+'.loader')).open('xb') as stream:
             require(digest(elf.read_bytes()) == m['files'][arm+'.elf'], 'ELF changed before load')
-            bounded(command, cfg['load_seconds'], stream)
+            try:
+                bounded(command, budget, stream)
+            except BaseException:
+                with (logdir/(arm+'.uart')).open('xb') as partial:
+                    try:
+                        uart.records(.15, partial)
+                    except (OSError, ValueError):
+                        pass
+                raise
         with (logdir/(arm+'.uart')).open('xb') as stream:
-            return uart.records(min(cfg['run_seconds'], m['timeout_cycles']/profile['default_clock_hz']), stream)
+            return uart.records(run_seconds if link == 'jtag' else min(2, run_seconds), stream)
     finally:
         uart.close()
 

@@ -7,7 +7,7 @@ import pty
 import subprocess
 import sys
 import tempfile
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 import bench
 from uart import UART
@@ -60,12 +60,22 @@ def main():
                     part = expected[i:i+1024]
                     assert struct.unpack('<IQQ', read(20)) == (1, addr+i, len(part)//4-1)
                     assert read(len(part)) == part
-                for i in (0, mem-4):
-                    assert struct.unpack('<IQQ', read(20)) == (0, addr+i, 0)
-                    os.write(wire, expected[i:i+4])
+                for i in range(0, mem, 1024):
+                    part = expected[i:i+1024]
+                    assert struct.unpack('<IQQ', read(20)) == (0, addr+i, len(part)//4-1)
+                    os.write(wire, part)
             assert struct.unpack('<IQQQ',read(28)) == (1,0x1000,1,0x80000000)
             assert struct.unpack('<IQQI',read(24)) == (1,0x02000000,0,1)
             os.write(master, (root/(arm+'.uart')).read_bytes())
+            for value in (0,1):
+                assert struct.unpack('<IQQ', read(20)) == (0,m['tohost'],1)
+                os.write(wire,struct.pack('<Q',value))
+            for row in m['outputs']:
+                expected = (root/f"{arm}-{row['index']}.bin").read_bytes()
+                for i in range(0,len(expected),1024):
+                    part = expected[i:i+1024]
+                    assert struct.unpack('<IQQ',read(20)) == (0,row['address']+i,(len(part)+3)//4-1)
+                    os.write(wire,part.ljust((len(part)+3)//4*4,b'\0'))
             passed.append(True)
 
         actual = bench.bounded
@@ -76,6 +86,19 @@ def main():
             with patch.dict(os.environ, PYTHONPATH=env_path+os.pathsep+os.environ.get('PYTHONPATH','')):
                 actual([sys.executable,'-B','-c',fixture,os.ttyname(board), *argv[3:]],timeout,stream)
 
+        link = Mock()
+        link.read_bytes.return_value = b'BAD!'
+        reject(tsi.program, link, bytes(4), [(0x80000000, 0, 4, 4, 7)])
+        link.write_word.assert_not_called()
+        for bad in (b'', bytes(8), (3).to_bytes(8,'little')):
+            link.read_bytes.return_value = bad
+            reject(tsi.finish, link, m, 'positive', .01)
+        link.read_bytes.side_effect = lambda a,n: (1).to_bytes(8,'little') if a == m['tohost'] else bytes(n)
+        try:
+            reject(tsi.finish, link, m, 'positive', .1)
+        finally:
+            import signal
+            signal.alarm(0)
         try:
             with patch('bench.port', side_effect=lambda name, fpga: os.ttyname(board if fpga else slave)), \
                  patch('bench.bounded', side_effect=substitute_usb):
