@@ -62,6 +62,8 @@ def main(name):
                     part = expected[i:i+1024]
                     assert struct.unpack('<IQQ', read(20)) == (1, addr+i, len(part)//4-1)
                     assert read(len(part)) == part
+            for addr, start, size, mem, _ in m['loads']:
+                expected = raw[start:start+size]+bytes(mem-size)
                 for i in range(0, mem, 1024):
                     part = expected[i:i+1024]
                     assert struct.unpack('<IQQ', read(20)) == (0, addr+i, len(part)//4-1)

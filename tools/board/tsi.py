@@ -64,6 +64,8 @@ def program(tsi, raw, rows):
             n = min(1024, length-i)
             chunk = raw[offset+i:offset+min(size,i+n)].ljust(n, b'\0')
             tsi.write_bytes(addr+i, chunk)
+    # A later physical address may alias an earlier one on the board.
+    for addr, offset, size, length, _ in rows:
         for i in range(0, length, 1024):
             n = min(1024, length-i)
             want = raw[offset+i:offset+min(size,i+n)].ljust(n, b'\0')
@@ -99,7 +101,7 @@ def finish(tsi, m, arm, seconds):
             h.update(data)
         print('DDR', row['id'], h.hexdigest(), flush=True)
         if h.hexdigest() != m['arms'][arm]['hashes'][row['id']]:
-            raise ValueError('DDR output differs from qualified arm')
+            raise ValueError(f"{arm} DDR output {row['id']} differs from qualified arm")
 
 
 def load(name, filename, expected, load_seconds, run_seconds, manifest_sha):

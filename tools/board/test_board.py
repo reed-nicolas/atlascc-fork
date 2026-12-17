@@ -1,4 +1,5 @@
 """Focused offline regressions. No devices or board required."""
+import hashlib
 import os
 from pathlib import Path
 import unittest
@@ -34,6 +35,31 @@ class TransportTests(unittest.TestCase):
                 with patch.object(Path, 'read_text', side_effect=FileNotFoundError):
                     with self.assertRaises(OSError):
                         tsi.port(name, fpga)
+
+    def test_aliased_segments(self):
+        link = Mock()
+        ram = bytearray(8)
+        def write(addr, data):
+            ram[:len(data)] = data
+        link.write_bytes.side_effect = write
+        link.read_bytes.side_effect = lambda addr, n: ram[:n]
+        rows = [(0x80000000, 0, 4, 8, 7), (0x90000000, 4, 4, 4, 6)]
+        with self.assertRaisesRegex(ValueError, 'readback failed at 0x80000000'):
+            tsi.program(link, b'AAAABBBB', rows)
+        link.write_bytes.assert_any_call(0x80000000, b'AAAA' + bytes(4))
+        link.write_longword.assert_not_called()
+        link.write_word.assert_not_called()
+
+    @patch('signal.setitimer')
+    def test_wrong_output(self, timer):
+        for arm in ('positive', 'negative'):
+            m = dict(tohost=8, outputs=[dict(id='projection', address=16, bytes=4)],
+                     arms={arm: dict(hashes={'projection': hashlib.sha256(b'PASS').hexdigest()})})
+            link = Mock()
+            link.read_bytes.side_effect = [(1).to_bytes(8, 'little'), b'FAIL']
+            with self.assertRaisesRegex(ValueError, arm + '.*projection'):
+                tsi.finish(link, m, arm, 1)
+
 
 if __name__ == '__main__':
     unittest.main()
