@@ -14,6 +14,28 @@ import bench
 
 
 class ConsoleTests(unittest.TestCase):
+    def test_hung_hello(self):
+        import tsi
+        from unittest.mock import Mock
+        for link in ('uart_tsi', 'spi_tsi'):
+            with self.subTest(link=link):
+                args = self.capture('two_mlp', link, passed=False)
+                stalled = Mock()
+                stalled.read_bytes.return_value = bytes(8)
+                # Advance one simulated second per stalled tohost poll.
+                with patch('tsi.time.monotonic', side_effect=range(4000)), patch('tsi.time.sleep'), \
+                        self.assertRaisesRegex(TimeoutError, 'execution timeout'):
+                    tsi.finish(stalled, {'tohost': 8}, 'positive', float(args[4]))
+                self.assertEqual(float(args[4]), 30)
+                self.assertLessEqual(stalled.read_bytes.call_count, 30)
+
+    def test_kit_budget(self):
+        for name, limit in [('qlinear', 30), ('attention', 104), ('gelu_tanh_after_bias', 300)]:
+            with self.subTest(name=name), patch('builtins.print') as show:
+                self.assertEqual(float(self.capture(name, 'spi_tsi')[4]), limit)
+                self.assertIn(f'expected run within {limit} s', str(show.call_args))
+        self.assertEqual(float(self.capture('attention', 'uart_tsi', run_seconds=10)[4]), 10)
+
     def test_first_ddr_pair(self):
         for link in ('uart_tsi', 'spi_tsi'):
             with self.subTest(link=link):

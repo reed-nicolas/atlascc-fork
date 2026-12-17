@@ -188,6 +188,9 @@ def live(root, m, arm, profile, logdir):
     budget = cfg['load_seconds']
     run_seconds = cfg['run_seconds']
     if link != 'jtag':
+        # The sealed per-arm count scales the wait for examples and kits.
+        if m['name'] not in ('decoder', 'tinyllama_k'):
+            run_seconds = min(run_seconds, 300, max(30, 2 * m['arms'][arm]['launches']))
         passed = profile['chip_ddr_test_passed']
         require((passed is True or (passed is False and m['name'] == 'two_mlp'))
                 and cfg['confirmed'] is True
@@ -217,6 +220,7 @@ def live(root, m, arm, profile, logdir):
                    f'verify_image {elf}; resume {entry}; shutdown']
     baud = round(profile['default_clock_hz'] / (m['settings']['uart_divisor']+1))
     require(baud > 0, 'invalid UART clock')
+    print(f"{m['name']} {arm} expected run within {run_seconds} s after load (timeout)", flush=True)
     uart = UART(str(uart_path), baud)
     try:
         uart.clear()
