@@ -13,7 +13,13 @@ from importlib.metadata import version
 TIMEOUT_PHASES = {81: 'load', 82: 'execution', 83: 'DDR output'}
 
 
+# A single loader process owns the phase timer for one arm.
+active_phase = None
+
+
 def arm_timer(code, seconds):
+    global active_phase
+    active_phase = code
     def expired(*_):
         print(TIMEOUT_PHASES[code] + ' timeout', file=sys.stderr, flush=True)
         raise SystemExit(code)
@@ -181,5 +187,16 @@ def load(name, filename, expected, load_seconds, run_seconds, manifest_sha, link
     signal.alarm(0)
 
 
+def run_loader(args):
+    try:
+        load(*args)
+    except OSError as exc:
+        # PyFtdi wraps libusb timeouts as FtdiError, often before SIGALRM.
+        if active_phase and (isinstance(exc, TimeoutError) or re.search('timed out|timeout', str(exc), re.I)):
+            print(TIMEOUT_PHASES[active_phase] + ' timeout:', exc, file=sys.stderr, flush=True)
+            raise SystemExit(active_phase) from exc
+        raise
+
+
 if __name__ == '__main__':
-    load(*sys.argv[1:])
+    run_loader(sys.argv[1:])

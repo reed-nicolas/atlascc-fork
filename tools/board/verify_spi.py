@@ -72,6 +72,9 @@ def child(console, fault, args):
                 return 1
             assert self.reply is None
             phase, address, payload = next(script)
+            if fault == 'usb-timeout' and phase == 'verify':
+                from pyftdi.ftdi import FtdiError
+                raise FtdiError('UsbError: operation timed out')
             if fault == phase:
                 time.sleep(10)
                 raise AssertionError('missed phase deadline')
@@ -115,7 +118,7 @@ def child(console, fault, args):
     with patch('spi_link.identity', return_value=(1, 7, (2, 3))), \
          patch('usb.core.find', return_value=[device]), patch('usb.util.dispose_resources'), \
          patch('pyftdi.spi.Ftdi', EmulatedFTDI), patch('tsi.arm_timer', deadline):
-        tsi.load(*args)
+        tsi.run_loader(args)
     assert next(script, None) is None
     estimate = tsi.spi_estimate(m['loads'], cfg['clock_hz'], cfg['boot'])
     assert totals['write'] == estimate['write_wire_bytes'] and sum(totals.values()) == estimate['wire_bytes']
@@ -156,7 +159,7 @@ def run(name, fault='', boot='entry_msip'):
                     elif fault == 'corrupt':
                         assert 'DDR output' in text and 'differs' in text, text
                     else:
-                        expected = ('load' if fault == 'write' else fault) + ' timeout'
+                        expected = ('load' if fault in ('write', 'usb-timeout') else fault) + ' timeout'
                         assert expected in text and expected in str(exc), (text, exc)
                     print('REFUSED', fault, exc, flush=True)
                     return
@@ -174,7 +177,7 @@ if __name__ == '__main__':
         child(int(sys.argv[2]), sys.argv[3], sys.argv[4:])
     else:
         if len(sys.argv) == 1:
-            for fault in ('write', 'execution', 'DDR output', 'corrupt', 'missing-marker'):
+            for fault in ('write', 'execution', 'DDR output', 'usb-timeout', 'corrupt', 'missing-marker'):
                 run('two_mlp', fault)
             run('two_mlp', boot='msip_only')
         for name in sys.argv[1:] or ['two_mlp']:

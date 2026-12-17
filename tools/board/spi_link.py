@@ -39,7 +39,7 @@ def connect(cfg):
     from usb.util import dispose_resources
     from pyftdi.spi import SpiController
     import doihead_tsi
-    root, = doihead_tsi.__path__
+    root, = set(doihead_tsi.__path__)
     spi_pin.verify(Path(root))
     from doihead_tsi.spi_tsi import SPITSI
     from doihead_tsi.tsi import TSI
