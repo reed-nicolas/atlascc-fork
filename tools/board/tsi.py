@@ -20,6 +20,27 @@ def port(name, fpga):
     device = Path('/dev') / Path(target).name
     if device.is_symlink() or not device.is_char_device():
         raise ValueError('not a USB character device')
+    # On Linux the ttyUSB device's parent is its USB interface. Read the
+    # kernel attributes for the resolved tty, independently of the udev name.
+    tty = Path('/sys/class/tty') / device.name
+    interface = tty / 'device' / '..'
+    usb = interface / '..'
+    dev = device.stat().st_rdev
+    expected = 'SophiaLake Bringup Platform' if fpga else 'Dual RS232-HS'
+    actual = (usb / 'product').read_text().strip().replace(' ', '_')
+    if ((tty / 'dev').read_text().strip() != f'{os.major(dev)}:{os.minor(dev)}'
+            or (interface / 'bInterfaceNumber').read_text().strip() != '01'
+            or (usb / 'idVendor').read_text().strip() != '0403'
+            or (usb / 'idProduct').read_text().strip() != '6010'
+            or actual != expected.replace(' ', '_')):
+        raise ValueError('USB identity mismatch for ' + name)
+    try:
+        serial = (usb / 'serial').read_text().strip()
+    except FileNotFoundError:
+        serial = ''
+    identity = actual + ('_' + serial if serial else '')
+    if not name.endswith('_' + identity + '-if01-port0') or os.readlink(name) != target:
+        raise ValueError('stale USB link for ' + name)
     return str(device)
 
 
