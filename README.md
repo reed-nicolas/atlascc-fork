@@ -27,11 +27,19 @@ source /bwrcq/scratch/reednicolas/atlascc/activate
 
 `atlascc deploy EXPORT -o OUT` compiles an export into a fresh directory. By default it places the program in DDR. Use `--jtag` to place it in on-chip scratchpad and load it over JTAG.
 
-Static linear chains with one 32-row BF16 input, complete K32 panels, optional ReLU, and complete output panels use one placed Merlin image.
+Authored exports use placed capture by default.
+A connected device entry runs as one image. Merlin links separate images and compiled host regions when the graph crosses a host operation.
+For example, the two MLPs around cumsum run as two images and one host region.
 Deploy checks each fixture against its sealed hardware replay and runs a one-byte input mutation.
-Each kit includes the compile record in `kit/application/tiles/0/compile.json` and the placed checks in `kit/qualification/check.json`.
+Each placed kit includes a compile record per image in `kit/application/tiles/<index>/compile.json` and the placed checks in `kit/qualification/check.json`.
+Every placed kit includes `kit/application/image-graph.json` with the ordered groups and host builds.
 Use `atlascc run OUT --simulate` for fixture zero and `atlascc run OUT/fixtures/1 --simulate` for the second fixture.
 A failed placement or check stops deployment.
+
+If an authored rule refuses capture, `atlascc deploy EXPORT -o OUT --allow-retained` permits the retained provider for fixture zero.
+Without permission, `deploy-status.json` records `REFUSED`, the attempted provider, and the rule's reason.
+A successful deploy and each run's `provider.json` record the selected provider.
+A retained EXACT compares against that provider's reference and does not qualify a placed image.
 
 Before linking the ELF, `deploy` checks the whole compiled program. The generated host C runs natively on the build machine, each Atlas launch runs in penguin-perfmodel (built with its RTL numerics), and the outputs must match, byte for byte, the exported device arithmetic evaluated independently from its atlas-torchao archive. That arithmetic includes the truncating BF16 bias add of an MXU1 Linear, so the framework's FX output can differ. No RTL run checks these images; claim hardware correctness only after RTL replay.
 

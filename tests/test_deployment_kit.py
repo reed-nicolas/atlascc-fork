@@ -34,15 +34,23 @@ class KitTests(unittest.TestCase):
             out = Path(tmp)
             published_out(out)
             check = out / 'kit/qualification/check.json'
-            compiled = out / 'kit/application/tiles/0/compile.json'
-            compiled.parent.mkdir(parents=True, exist_ok=True)
-            compiled.write_text('{}')
+            graph = out / 'kit/application/image-graph.json'
+            graph.write_text('{}')
             status = dict(status='PACKAGED', transport='jtag', fixture=0,
-                          placed_check_sha256=preflight.digest(check), placed_compile_sha256=preflight.digest(compiled))
+                          placed_check_sha256=preflight.digest(check), placed_compile_sha256=preflight.digest(graph))
             (out / 'deploy-status.json').write_text(json.dumps(status))
             with self.assertRaisesRegex(Refusal, 'placed verification'):
                 run.execute(out, simulate=True)
             del status['placed_check_sha256'], status['placed_compile_sha256']
+            (out / 'deploy-status.json').write_text(json.dumps(status))
+            with self.assertRaisesRegex(Refusal, 'changed since qualification'):
+                run.execute(out, simulate=True)
+
+    def test_provider_claim_requires_placed_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            published_out(out)
+            status = dict(status='PACKAGED', transport='jtag', provider='placed')
             (out / 'deploy-status.json').write_text(json.dumps(status))
             with self.assertRaisesRegex(Refusal, 'changed since qualification'):
                 run.execute(out, simulate=True)
