@@ -10,7 +10,7 @@ import tempfile
 from atlas_mlir.chiprunner import composed as plan, step_inputs
 from atlas_mlir.chiprunner.composed_sim import SimTransport
 from atlas_mlir.chiprunner.kit_manifest import NumericalError, load
-from atlas_mlir.deploy import Refusal, safe_path
+from atlas_mlir.deploy import Refusal, digest, safe_path, verify_placed
 
 from .runner import check_rung, composed_tcl, run_kit, tcl_rpc, transport_log
 from .preflight import require_ready, verify_tools
@@ -255,6 +255,13 @@ def execute(out, *, simulate=False):
     status = json.loads(safe_path(status_path).read_text())
     if status.get('status') not in ('PACKAGED', 'PACKAGED_BLOCKED'):
         raise Refusal('deployment incomplete; bound EXACT, ELF, and packaging required')
+    compiled = out / 'kit/application/tiles/0/compile.json'
+    if compiled.is_file() or 'placed_compile_sha256' in status or 'placed_check_sha256' in status:
+        check = out / 'kit/qualification/check.json'
+        if (digest(check) != status.get('placed_check_sha256')
+                or digest(compiled) != status.get('placed_compile_sha256')):
+            raise Refusal('placed deployment changed since qualification')
+        verify_placed(check, status['placed_compile_sha256'], status.get('fixture'))
     if status.get('transport') == 'spi' and status['status'] == 'PACKAGED':
         return _board_ddr(out, simulate=simulate)
     if status.get('transport') != 'jtag':
