@@ -30,7 +30,7 @@ source /bwrcq/scratch/reednicolas/atlascc/activate
 Authored exports use placed capture by default.
 A connected device entry runs as one image. Merlin links separate images and compiled host regions when the graph crosses a host operation.
 For example, the two MLPs around cumsum run as two images and one host region.
-Deploy checks each fixture against its sealed hardware replay and runs a one-byte input mutation.
+Deploy checks each fixture against outputs computed with atlas-torchao's model of the hardware rounding, and runs a one-byte input mutation.
 Each placed kit includes a compile record per image in `kit/application/tiles/<index>/compile.json` and the placed checks in `kit/qualification/check.json`.
 Every placed kit includes `kit/application/image-graph.json` with the ordered groups and host builds.
 Use `atlascc run OUT --simulate` for fixture zero and `atlascc run OUT/fixtures/1 --simulate` for the second fixture.
@@ -58,13 +58,20 @@ atlascc deploy out/k32-export -o out/k32-jtag --jtag
 atlascc run out/k32-jtag
 ```
 
-More examples, two MLPs, two MLPs around a host cumsum, a Llama attention layer, and a frozen TorchAO Linear, run from `sources/atlas-mlir` by atlas-mlir's [examples README](https://github.com/reed-nicolas/atlas-mlir/blob/wip/atlas-contracts/examples/README.md#setup).
+`examples/export_ops.py` exports three larger modules: `qlinear`, a Linear of 2048 to 256, `attention`, a Llama attention layer with two heads, and `relu_after_residual`, a convolution, a residual add, ReLU, and a Linear. Every export has two input cases, called fixtures.
+
+```bash
+python examples/export_ops.py attention out/attention-export
+atlascc deploy out/attention-export -o out/attention
+atlascc run out/attention --simulate              # the first fixture
+atlascc run out/attention/fixtures/1 --simulate   # the second
+```
 
 ## Your own kernel
 
 For models already supported by atlas-torchao, use the [`atq` CLI](https://github.com/ucb-ee290c/atlas-torchao/pull/22).
 
-For your own PyTorch module, use `examples/export_k32.py` as a template for `examples/export_my_kernel.py`. Pass a factory function that returns your module and at least two distinct fixed-shape input cases to atlas-torchao's [`export_module`](https://github.com/ucb-ee290c/atlas-torchao/blob/main/src/scripts/tile_flow/export_module.py). Then deploy and run the export.
+For your own PyTorch module, use `examples/export_k32.py` as a template for `examples/export_my_kernel.py`. Pass a factory function that returns your module and a function that returns at least two distinct fixed-shape input cases to its `export`. It runs atlas-torchao's [`export_module`](https://github.com/ucb-ee290c/atlas-torchao/blob/main/src/scripts/tile_flow/export_module.py), then [`hw_fixtures`](https://github.com/ucb-ee290c/atlas-torchao/blob/main/src/scripts/tile_flow/hw_fixtures.py), which computes the outputs again with the rounding of the hardware and writes them to `hw/`. Deploy refuses a convolution without `hw/`. Then deploy and run the export.
 
 ```bash
 python examples/export_my_kernel.py out/kernel-export
