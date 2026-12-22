@@ -197,7 +197,7 @@ cat >> "$P/env.sh" <<'EOF'
 unset _atlascc_git ATLAS_MODEL_CHECKER MERLIN_NATIVE_SNAPSHOT
 EOF
 # Build penguin-perfmodel with the RTL's numerics into its checkout's ignored target folder, where atlas-mlir looks for
-# it, and the checker's library over its rtl-math, so deploy needs no cargo. The build downloads LibTorch into that folder.
+# it, and the checker's library over its rtl-math in $P/cache, so deploy needs no cargo. The build downloads LibTorch into that folder.
 # If the result does not load, the folder is rebuilt from empty once.
 step "building penguin-perfmodel $(source_pin penguin-perfmodel) with rtl-numerics"
 ( export PATH=$B/bin:$PATH CC=$B/bin/x86_64-conda-linux-gnu-cc CXX=$B/bin/x86_64-conda-linux-gnu-c++

@@ -1,6 +1,7 @@
 """Deploy and run Atlas applications."""
 
 import argparse
+import os
 import subprocess
 import sys
 
@@ -42,6 +43,8 @@ def main(argv=None):
     rp.add_argument('--simulate', action='store_true', help='run offline in Spike')
     rp.set_defaults(run=_run_command)
     args = parser.parse_args(argv)
+    if root := os.environ.get('ATLASCC_INSTALL_ROOT'):  # setup.sh builds the checker's library in this cache
+        os.environ['XDG_CACHE_HOME'] = f'{root}/cache'
     try:
         return args.run(args)
     except (OSError, ValueError, subprocess.SubprocessError, ToolchainError, ToolFailure) as error:
