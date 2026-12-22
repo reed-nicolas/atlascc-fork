@@ -184,7 +184,7 @@ export ATLAS_MODEL_CHECKER_PYTHON=$(q "$C/bin/python") COMPOSED_MODEL_PYTHON=$(q
 export SPIKE=$(q "$S/bin/spike") SPIKE_INCLUDE=$(q "$S/include")
 export ATLAS_ROOT=$(q "$atlas_source") ATLAS_OOT_BIN_DIR=$(q "$atlas_bin")
 export MERLIN_OOT_DESIGN=$(q "$SOURCES/merlin/examples/designs/atlas/spec") MERLIN_MLIR_INSTALL=$(q "$B")
-export ATEN_CPU_CAPABILITY=default
+export ATEN_CPU_CAPABILITY=avx2
 export PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1
 EOF
 for name in "${source_names[@]}"; do
