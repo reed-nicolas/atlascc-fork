@@ -55,10 +55,10 @@ conda_pins=$(conda_fingerprint "$HERE")
 pins=$(recorded_pins "$HERE")
 build_pins=$(build_fingerprint "$HERE" /dev/stdin <<< "$pins")
 install_record=$(printf '%s\n' "$HERE" "$revision" "$conda_pins" "$build_pins")
-# penguin-perfmodel and the checker's library live in the checkout's ignored target folder, outside the install.
+# penguin-perfmodel lives in the checkout's ignored target folder, and the checker's library in the install's cache.
 penguin_ready() {
   ( source "$base/${previous%/*}/env.sh" &&
-    "$ATLAS_MODEL_CHECKER_PYTHON" -I -c 'import sys, types; sys.path.insert(0, sys.argv[1]); import penguin_numerics
+    XDG_CACHE_HOME=$ATLASCC_INSTALL_ROOT/cache "$ATLAS_MODEL_CHECKER_PYTHON" -I -c 'import sys, types; sys.path.insert(0, sys.argv[1]); import penguin_numerics
 penguin_numerics.subprocess = types.SimpleNamespace(run=lambda *args, **kwargs: sys.exit("not built"))
 penguin_numerics.library()' "$ATLAS_ROOT/python/atlas_mlir/exactness" ) > /dev/null 2>&1
 }
@@ -196,7 +196,7 @@ cat >> "$P/env.sh" <<'EOF'
 unset _atlascc_git ATLAS_MODEL_CHECKER MERLIN_NATIVE_SNAPSHOT ATEN_CPU_CAPABILITY
 EOF
 # Build penguin-perfmodel with the RTL's numerics into its checkout's ignored target folder, where atlas-mlir looks for
-# it, and the checker's library over its rtl-math, so deploy needs no cargo. The build downloads LibTorch into that folder.
+# it, and the checker's library over its rtl-math in $P/cache, so deploy needs no cargo. The build downloads LibTorch into that folder.
 # If the result does not load, the folder is rebuilt from empty once.
 step "building penguin-perfmodel $(source_pin penguin-perfmodel) with rtl-numerics"
 ( export PATH=$B/bin:$PATH CC=$B/bin/x86_64-conda-linux-gnu-cc CXX=$B/bin/x86_64-conda-linux-gnu-c++
