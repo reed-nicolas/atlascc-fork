@@ -4,7 +4,7 @@ The atlascc flow goes from [atlas-torchao](https://github.com/ucb-ee290c/atlas-t
 
 ## Setup
 
-You need Linux x86-64 with Bash, Git, a package manager (conda, mamba, or micromamba), about 22 GB of disk space for setup and the examples, and network access. On bwrcix-1, an install used 16 GB right after setup, and an earlier walkthrough used 22,283 MB after the examples.
+You need Linux x86-64 with Bash, Git, a package manager (conda, mamba, or micromamba), about 22 GB of disk space for setup and the examples, and network access. On bwrcix-1, an install used 17 GB right after setup, and an earlier walkthrough used 22,283 MB after the examples.
 
 ```bash
 git clone https://github.com/ucb-bar/atlascc.git
@@ -13,7 +13,7 @@ cd atlascc
 source ./activate   # put atlascc on your PATH
 ```
 
-Setup installs a CPU-only compiler stack from `locks/pip-compiler.txt`, tested with Torch 2.10.0+cpu and TorchAO 0.17.0. The standalone atlas-torchao pins Torch 2.11.0 and TorchAO 0.18.0. Setup installs atlas-torchao without its dependencies, so `pip check` fails on its unmet pins, and TorchAO skips its C++ extensions. Results with Torch 2.11.0 and TorchAO 0.18.0 are not measured.
+Setup installs a CPU-only compiler stack from `locks/pip-compiler.txt`, tested with Torch 2.10.0+cpu and TorchAO 0.17.0. The standalone atlas-torchao pins Torch 2.11.0 and TorchAO 0.18.0. Setup installs atlas-torchao without its dependencies, so `pip check` fails on its unmet pins, and TorchAO skips its C++ extensions. Results with Torch 2.11.0 and TorchAO 0.18.0 are not measured. Deploy refuses an export whose saved outputs do not reproduce, and reproduction is shown only on Xeon processors with AVX512.
 
 ### On [BWRC machines](https://github.com/ucb-ee194-tapeout/chipyard-lab/blob/main/lab1/chipyardlab.md#tour-of-bwrc-compute)
 

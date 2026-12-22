@@ -184,7 +184,6 @@ export ATLAS_MODEL_CHECKER_PYTHON=$(q "$C/bin/python") COMPOSED_MODEL_PYTHON=$(q
 export SPIKE=$(q "$S/bin/spike") SPIKE_INCLUDE=$(q "$S/include")
 export ATLAS_ROOT=$(q "$atlas_source") ATLAS_OOT_BIN_DIR=$(q "$atlas_bin")
 export MERLIN_OOT_DESIGN=$(q "$SOURCES/merlin/examples/designs/atlas/spec") MERLIN_MLIR_INSTALL=$(q "$B")
-export ATEN_CPU_CAPABILITY=default
 export PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1
 EOF
 for name in "${source_names[@]}"; do
@@ -194,7 +193,7 @@ export GIT_CONFIG_KEY_\$_atlascc_git=safe.directory GIT_CONFIG_VALUE_\$_atlascc_
 EOF
 done
 cat >> "$P/env.sh" <<'EOF'
-unset _atlascc_git ATLAS_MODEL_CHECKER MERLIN_NATIVE_SNAPSHOT
+unset _atlascc_git ATLAS_MODEL_CHECKER MERLIN_NATIVE_SNAPSHOT ATEN_CPU_CAPABILITY
 EOF
 # Build penguin-perfmodel with the RTL's numerics into its checkout's ignored target folder, where atlas-mlir looks for
 # it, and the checker's library over its rtl-math, so deploy needs no cargo. The build downloads LibTorch into that folder.
