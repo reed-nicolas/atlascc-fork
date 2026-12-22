@@ -328,9 +328,12 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(board.writes, 0)
 
     def test_front_door_refuses_an_undeclared_transport(self):
-        for status in (dict(status='PACKAGED'), dict(status='PACKAGED', transport='uart')):
-            (self.out / 'deploy-status.json').write_text(json.dumps(status))
-            with self.subTest(status=status), self.assertRaisesRegex(Refusal, 'declares transport .*knows jtag and spi'):
+        path = self.out / 'deploy-status.json'
+        status = json.loads(path.read_text())
+        del status['transport']
+        for transport in ({}, dict(transport='uart')):
+            path.write_text(json.dumps(status | transport))
+            with self.subTest(transport), self.assertRaisesRegex(Refusal, 'declares transport .*knows jtag and spi'):
                 deployment_run.execute(self.out)
 
     def test_front_door_chooses_by_the_declared_transport(self):
