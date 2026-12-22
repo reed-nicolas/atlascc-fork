@@ -68,7 +68,7 @@ class ScriptedBoard(ddr.Transport):
 
     def start(self, entry, tohost):
         self.started.append((entry, tohost))
-        lines = [f'{self.run["tag"]} STATUS 0 CYCLES 1']
+        lines = [f'{self.run["tag"]} STATUS 0 CYCLES 1', f'{self.run["tag"]} TICKS LOAD 1 START 2 WAIT 3 CALLS 7']
         for row, data in zip(self.run['hash_ranges'], self.outputs):
             self.write(row['address'], data)
             digest = self.report or hashlib.sha256(data).hexdigest()

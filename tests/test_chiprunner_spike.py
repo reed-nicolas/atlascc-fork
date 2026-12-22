@@ -29,6 +29,7 @@ void step(void) {
   unsigned starts = STARTS;  /* forwarded to the functional runtime: no launch has started */
   for (int i = 0; i < 4; i++) out[i] = (unsigned char)(in[i] + 1 + starts);
   put("ATLAS STATUS %s CYCLES 1\n");
+  put("ATLAS TICKS LOAD 0 START 0 WAIT 0 CALLS 0\n");
   put("ATLAS HASH y public_output %s\n");  /* the expected output's digest, fixed at build time */
   if (%d) put("ATLAS COMPLETE\n");
   for (;;) {}
