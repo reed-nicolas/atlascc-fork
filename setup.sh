@@ -104,7 +104,13 @@ for tool in gcc ar ld objcopy; do
   test -x "$R/riscv-tools/bin/riscv64-unknown-elf-$tool" || die "riscv64-unknown-elf-$tool is missing from $R/riscv-tools/bin"
   ! ldd "$R/riscv-tools/bin/riscv64-unknown-elf-$tool" | grep -q 'not found' || die "riscv64-unknown-elf-$tool cannot load its libraries"
 done
-for tool in cmake make ninja dtc; do ln -sfn "$B/bin/$tool" "$P/bin/$tool"; done
+# Merlin compiles host regions with MLIR and Clang, and links MLIR's C runner library by its unversioned name.
+for tool in cmake make ninja dtc mlir-opt mlir-translate clang; do
+  test -x "$B/bin/$tool" || die "$tool is missing from $B/bin"
+  ln -sfn "$B/bin/$tool" "$P/bin/$tool"
+done
+ln -sfn libmlir_c_runner_utils.so.23.1 "$B/lib/libmlir_c_runner_utils.so"
+test -f "$B/lib/libmlir_c_runner_utils.so" || die "MLIR's C runner library is missing from $B/lib"
 # Deployment compiles native host C with gcc and the Spike plugin with g++.
 ln -sfn "$B/bin/x86_64-conda-linux-gnu-gcc" "$P/bin/gcc"
 ln -sfn "$B/bin/x86_64-conda-linux-gnu-g++" "$P/bin/g++"
