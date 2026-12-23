@@ -40,10 +40,11 @@ class DeployTests(unittest.TestCase):
     def test_cli_flags(self):
         args = ['deploy', str(self.export), '--jtag', '-o', str(self.out)]
         with patch.object(b, 'deploy') as deploy, patch.object(cli, 'deployment_preflight'), contextlib.redirect_stdout(io.StringIO()):
-            for flags in ([], ['--allow-host-vector']):
+            for flags in ([], ['--allow-host-vector'], ['--allow-retained']):
                 self.assertEqual(cli.main([*args, *flags]), 0)
                 deploy.assert_called_with(export=str(self.export), jtag=True, out=str(self.out),
-                                          allow_host_vector=bool(flags), runner_tools=cli.tools())
+                                          allow_host_vector='--allow-host-vector' in flags, runner_tools=cli.tools(),
+                                          allow_retained='--allow-retained' in flags)
         for removed in (['--precision-policy', 'policy.json'], ['--clock-mhz', '500'], ['--oot']):
             with patch.object(b, 'deploy') as deploy, contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as result:
                 cli.main([*args, *removed])

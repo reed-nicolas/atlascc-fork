@@ -68,7 +68,7 @@ class ScriptedBoard(ddr.Transport):
 
     def start(self, entry, tohost):
         self.started.append((entry, tohost))
-        lines = [f'{self.run["tag"]} STATUS 0 CYCLES 1']
+        lines = [f'{self.run["tag"]} STATUS 0 CYCLES 1', f'{self.run["tag"]} TICKS LOAD 1 START 2 WAIT 3 CALLS 7']
         for row, data in zip(self.run['hash_ranges'], self.outputs):
             self.write(row['address'], data)
             digest = self.report or hashlib.sha256(data).hexdigest()
@@ -328,8 +328,11 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(board.writes, 0)
 
     def test_front_door_refuses_an_undeclared_transport(self):
-        for status in (dict(status='PACKAGED'), dict(status='PACKAGED', transport='uart')):
-            (self.out / 'deploy-status.json').write_text(json.dumps(status))
+        path = self.out / 'deploy-status.json'
+        packaged = json.loads(path.read_text())
+        del packaged['transport']
+        for status in (packaged, packaged | dict(transport='uart')):
+            path.write_text(json.dumps(status))
             with self.subTest(status=status), self.assertRaisesRegex(Refusal, 'declares transport .*knows jtag and spi'):
                 deployment_run.execute(self.out)
 
@@ -351,6 +354,29 @@ class DeviceSpanTests(unittest.TestCase):
             self.span(window=window, resident=dict(address=0x80013000, bytes=0x800))
         with self.assertRaisesRegex(TransportError, 'not page aligned'):
             self.span(window=window, allocations=[dict(address=0x80012000, bytes=64)])
+
+
+class DmaLimitTests(unittest.TestCase):
+    def test_in_window_parameters_are_loaded_and_never_stored(self):
+        import atlas_mlir
+        sys.path.insert(0, str(Path(atlas_mlir.__file__).parent / 'exactness'))
+        self.addCleanup(sys.path.remove, sys.path[0])
+        from penguin_runtime import check_dma_bounds, dma_window
+        base, window = 0x80010000, dict(address=0x80010000, bytes=0x10000)
+        parameters = dict(address=base + 0x8000, bytes=0x1000)
+        row = lambda op, address: dict(op=op, addr=address, bytes=64, vmem=0, mem='dram', cycle=0)
+        for deployment in (dict(window=window, parameters=dict(parameters, packed_weights={'w': {}})),
+                           dict(window=window, parameters=parameters, calls=[dict(table_parameter='t')])):
+            load, store = ddr_sim._dma_limits(deployment, base, 0x20000)
+            self.assertEqual((load, store), (0x9000, 0x8000))
+            bounds = dma_window(base, load, store, memory='dram')
+            check_dma_bounds([row('load', parameters['address']), row('store', parameters['address'] - 64)], bounds, 0)
+            with self.assertRaisesRegex(AssertionError, 'leaves published window'):
+                check_dma_bounds([row('store', parameters['address'])], bounds, 0)
+        self.assertEqual(ddr_sim._dma_limits(dict(window=window, parameters=parameters), base, 0x20000), (0x10000, 0x10000))
+        self.assertEqual(ddr_sim._dma_limits(dict(window=window, resident=dict(bytes=0x800)), base, 0x10400), (0x10400, 0x10000))
+        with self.assertRaisesRegex(TransportError, 'device base differs'):
+            ddr_sim._dma_limits(dict(window=window), base + 0x1000, 0x20000)
 
 
 class FlakyBoard(ddr_sim.SimulatedBoard):
@@ -504,7 +530,7 @@ class SimulatedExitWordTests(unittest.TestCase):
         bundle = root / 'bundle'; bundle.mkdir()
         window = dict(address=base + 0x10000, bytes=0x1000)
         (bundle / 'manifest.json').write_text(json.dumps(dict(runner=dict(record_tag='ATLAS'), deployment=dict(
-            window=window, allocations=[dict(window, name='scratch')], inputs=[], outputs=[], provider=dict(images=[])))))
+            window=window, allocations=[dict(window, name='scratch')], inputs=[], outputs=[], provider=dict(images=[], regions=[])))))
         board = ddr_sim.SimulatedBoard(root / 'board', bundle, 'synthetic-board',
                                        dict(address=base, bytes=ddr_region['capacity_bytes']))
         self.addCleanup(board.close)
