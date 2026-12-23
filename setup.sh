@@ -183,7 +183,6 @@ export SPIKE=$(q "$S/bin/spike") SPIKE_INCLUDE=$(q "$S/include")
 export ATLAS_ROOT=$(q "$atlas_source") ATLAS_OOT_BIN_DIR=$(q "$atlas_bin")
 export MERLIN_OOT_DESIGN=$(q "$SOURCES/merlin/examples/designs/atlas/spec") MERLIN_MLIR_INSTALL=$(q "$B")
 export MERLIN_MLIR_OPT=$(q "$B/bin/mlir-opt") MERLIN_MLIR_TRANSLATE=$(q "$B/bin/mlir-translate") MERLIN_CLANG=$(q "$B/bin/clang")
-export ATEN_CPU_CAPABILITY=default
 export PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1
 EOF
 for name in "${source_names[@]}"; do
