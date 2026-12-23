@@ -94,7 +94,7 @@ pip_locked() {  # pip_locked PYTHON LOCK: exact versions, each wheel checked aga
   "$1" -m pip install -q --require-hashes --no-deps --only-binary :all: --extra-index-url "$TORCH_INDEX" -r "$L/$2"
 }
 
-# 1. Toolchains: MLIR, CMake, and a C++ compiler to build atlas-opt; Rust to build penguin-perfmodel; the RISC-V tools;
+# 1. Toolchains: MLIR, clang, CMake, and a C++ compiler to build atlas-opt; Rust to build penguin-perfmodel; the RISC-V tools;
 #    Python 3.14 for the exactness checker.
 env_create build
 env_create riscv
@@ -105,6 +105,8 @@ for tool in gcc ar ld objcopy; do
   ! ldd "$R/riscv-tools/bin/riscv64-unknown-elf-$tool" | grep -q 'not found' || die "riscv64-unknown-elf-$tool cannot load its libraries"
 done
 for tool in cmake make ninja dtc; do ln -sfn "$B/bin/$tool" "$P/bin/$tool"; done
+# Merlin links host regions with this library, and the package has it only under its versioned name.
+ln -sfn libmlir_c_runner_utils.so.23.1 "$B/lib/libmlir_c_runner_utils.so"
 # Deployment compiles native host C with gcc and the Spike plugin with g++.
 ln -sfn "$B/bin/x86_64-conda-linux-gnu-gcc" "$P/bin/gcc"
 ln -sfn "$B/bin/x86_64-conda-linux-gnu-g++" "$P/bin/g++"
@@ -154,6 +156,8 @@ git -C "$SOURCES/atlas-torchao" archive "$(source_pin atlas-torchao)" -- . "${gi
   "$P/venv/bin/python" -m pip install -q --no-deps "$WHEEL[oot]" &&
   "$P/venv/bin/python" -m pip install -q --no-deps --no-build-isolation "$HERE"; } >> "$LOG" 2>&1 \
   || die "installing atlascc failed; see $LOG"
+# PyTorch compiles C++ with the install's g++ and would load the result with the host's older libstdc++.
+ln -s "$B/lib/libstdc++.so.6" "$P"/venv/lib/python3.12/site-packages/torch/lib/
 
 # 5. The checker environment runs the pinned numerical model on Python 3.14.
 step "installing the exactness checker environment"
@@ -178,6 +182,7 @@ export ATLAS_MODEL_CHECKER_PYTHON=$(q "$C/bin/python") COMPOSED_MODEL_PYTHON=$(q
 export SPIKE=$(q "$S/bin/spike") SPIKE_INCLUDE=$(q "$S/include")
 export ATLAS_ROOT=$(q "$atlas_source") ATLAS_OOT_BIN_DIR=$(q "$atlas_bin")
 export MERLIN_OOT_DESIGN=$(q "$SOURCES/merlin/examples/designs/atlas/spec") MERLIN_MLIR_INSTALL=$(q "$B")
+export MERLIN_MLIR_OPT=$(q "$B/bin/mlir-opt") MERLIN_MLIR_TRANSLATE=$(q "$B/bin/mlir-translate") MERLIN_CLANG=$(q "$B/bin/clang")
 export ATEN_CPU_CAPABILITY=default
 export PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1
 EOF
