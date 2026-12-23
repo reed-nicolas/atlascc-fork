@@ -27,7 +27,7 @@ source /bwrcq/scratch/reednicolas/atlascc/activate
 
 `atlascc deploy EXPORT -o OUT` compiles an export into a fresh directory. By default it places the program in DDR. Use `--jtag` to place it in on-chip scratchpad and load it over JTAG.
 
-Authored exports use placed capture by default.
+Authored exports use placed capture by default, which gives every operation of the exported graph its own place, on Atlas or on the host.
 A connected device entry runs as one image. Merlin links separate images and compiled host regions when the graph crosses a host operation.
 For example, two MLPs around a cumulative sum over columns run as two images and one host region.
 Deploy checks each fixture against outputs computed with atlas-torchao's model of the hardware rounding, and runs a one-byte input mutation.
@@ -37,7 +37,7 @@ Use `atlascc run OUT --simulate` for fixture zero and `atlascc run OUT/fixtures/
 A good simulation prints `POSITIVE EXACT`, then `NEGATIVE MISMATCH` for the input with one byte changed, and `RUN SIM PASS`.
 A failed placement or check stops deployment.
 
-If an authored rule refuses capture, `atlascc deploy EXPORT -o OUT --allow-retained` permits the retained provider for fixture zero.
+If an authored rule refuses capture, `atlascc deploy EXPORT -o OUT --allow-retained` permits the retained provider, the older capture route, for fixture zero.
 Without permission, `deploy-status.json` records `REFUSED`, the attempted provider, and the rule's reason.
 A successful deploy and each run's `provider.json` record the selected provider.
 A retained EXACT compares against that provider's reference and does not qualify a placed image.
