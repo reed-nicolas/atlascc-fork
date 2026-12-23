@@ -61,12 +61,16 @@ class SimulatedBoard(Transport):
             raise TransportError('simulated board is in use by another run') from None
         self.path, session = self.root / 'ddr.bin', self.root / 'session'
         if not self.path.is_file() or not session.is_file():
-            # Power on: DDR holds nothing the protocol may trust, and not zeros, up to the device span's end.
+            # Power on: DDR holds nothing the protocol may trust, and not zeros, in all that the deployment declares.
+            # The room between the window's last buffer and a resident arena stays a hole in the file.
             deployment = _manifest(self.bundle / 'manifest.json', self.manifest_sha256)['deployment']
-            window, span = _device_span(deployment)
+            window, span = _device_span(dict(deployment, resident=None))
+            arena = deployment.get('resident') or dict(address=window, bytes=0)
             with self.path.open('wb') as stream:
                 stream.truncate(self.bytes)
                 stream.write(b'\xa5' * (window + span - self.base))
+                stream.seek(self._offset(arena['address'], arena['bytes']))
+                stream.write(b'\xa5' * arena['bytes'])
             session.write_text(secrets.token_hex(16) + '\n')
         if self.path.stat().st_size != self.bytes:
             raise TransportError('simulated DDR file has the wrong size')

@@ -465,6 +465,19 @@ class SimulatedBoardTests(unittest.TestCase):
         other = ddr_sim.SimulatedBoard(self.root / 'other', self.bundle, 'another-board', self.run['ddr'])
         self.assertEqual(other.identify()['board'], 'another-board')
 
+    def test_the_room_below_a_resident_arena_takes_no_disk(self):
+        base, size = self.run['ddr']['address'], 1 << 28
+        window = dict(address=base + 0x10000, bytes=size - 0x20000)
+        bundle = self.root / 'bundle'; bundle.mkdir()
+        (bundle / 'manifest.json').write_text(json.dumps(dict(deployment=dict(
+            window=window, allocations=[dict(address=window['address'], bytes=100)], inputs=[], outputs=[], provider={},
+            resident=dict(address=base + size - 0x10000, bytes=0x10000)))))
+        board = ddr_sim.SimulatedBoard(self.root / 'sparse', bundle, 'synthetic-board', dict(address=base, bytes=size))
+        self.addCleanup(board.close)
+        self.assertLess(board.path.stat().st_blocks * 512, 1 << 20)
+        self.assertEqual(board.read(base, 0x11000), b'\xa5' * 0x11000)
+        self.assertEqual(board.read(base + size - 0x10000, 0x10000), b'\xa5' * 0x10000)
+
     def test_a_program_that_writes_a_resumed_read_only_chunk_fails_its_next_run(self):
         board = self.board()
         ddr.execute(self.bundle, board, self.root / 'positive')
