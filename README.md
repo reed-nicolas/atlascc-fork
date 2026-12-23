@@ -4,7 +4,7 @@ The atlascc flow goes from [atlas-torchao](https://github.com/ucb-ee290c/atlas-t
 
 ## Setup
 
-You need Linux x86-64 with Bash, Git, a package manager (conda, mamba, or micromamba), about 30 GB of disk space for setup and the examples, and network access. On bwrc-amd2 with 8 cores, setup took 7 minutes 23 seconds and 21 GB. Each fixture that you simulate adds 1.1 GB.
+You need Linux x86-64 with Bash, Git, a package manager (conda, mamba, or micromamba), about 30 GB of disk space for setup and the examples, and network access. On bwrc-amd2 with 8 cores, setup took 8 minutes and 22 GB. Each fixture that you simulate adds 1.1 GB.
 
 ```bash
 git clone https://github.com/ucb-bar/atlascc.git

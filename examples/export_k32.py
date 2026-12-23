@@ -68,7 +68,7 @@ def export(factory, make_cases, root):
         raise SystemExit("failed " + ", ".join(failed))
     make_bundle_manifest(root)
     # Deploy compares a convolution with this replay on MXU1's arithmetic.
-    # It is not compiled, because the compiled code can need a newer libstdc++ than the host has.
+    # Compiling it takes about 20 s, which only a large module earns back.
     os.environ["CUDA_VISIBLE_DEVICES"] = ""  # hw_fixtures runs only on CPU
     hw_fixtures(["--bundle", str(root), "--out", str(root / "hw"), "--units", "mxu1", "--no-compile"])
     print(f"wrote {root}")
