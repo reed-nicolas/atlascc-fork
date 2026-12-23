@@ -4,7 +4,7 @@ The atlascc flow goes from [atlas-torchao](https://github.com/ucb-ee290c/atlas-t
 
 ## Setup
 
-You need Linux x86-64 with Bash, Git, a package manager (conda, mamba, or micromamba), about 22 GB of disk space for setup and the examples, and network access. On bwrcix-1, an install used 16 GB right after setup, and an earlier walkthrough used 22,283 MB after the examples.
+You need Linux x86-64 with Bash, Git, a package manager (conda, mamba, or micromamba), about 30 GB of disk space for setup and the examples, and network access. On bwrc-amd2 with 8 cores, setup took 7 minutes 23 seconds and 21 GB. Each fixture that you simulate adds 1.1 GB.
 
 ```bash
 git clone https://github.com/ucb-bar/atlascc.git
@@ -31,9 +31,10 @@ Authored exports use placed capture by default.
 A connected device entry runs as one image. Merlin links separate images and compiled host regions when the graph crosses a host operation.
 For example, the two MLPs around cumsum run as two images and one host region.
 Deploy checks each fixture against outputs computed with atlas-torchao's model of the hardware rounding, and runs a one-byte input mutation.
-Each placed kit includes a compile record per image in `kit/application/tiles/<index>/compile.json` and the placed checks in `kit/qualification/check.json`.
+Each placed kit includes a compile record per image in `kit/application/tiles/<launch>/<image>/compile.json` and the placed checks in `kit/qualification/check.json`.
 Every placed kit includes `kit/application/image-graph.json` with the ordered groups and host builds.
 Use `atlascc run OUT --simulate` for fixture zero and `atlascc run OUT/fixtures/1 --simulate` for the second fixture.
+A good simulation prints `POSITIVE EXACT`, then `NEGATIVE MISMATCH` for the input with one byte changed, and `RUN SIM PASS`.
 A failed placement or check stops deployment.
 
 If an authored rule refuses capture, `atlascc deploy EXPORT -o OUT --allow-retained` permits the retained provider for fixture zero.
