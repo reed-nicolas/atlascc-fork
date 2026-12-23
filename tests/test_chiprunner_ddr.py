@@ -380,8 +380,9 @@ class DmaLimitTests(unittest.TestCase):
 
 
 class FlakyBoard(ddr_sim.SimulatedBoard):
-    """The simulated board with a link that drops on one write or flips a byte of one chunk."""
-    fail_write = corrupt = None
+    """The simulated board with a link that drops on one write or flips a byte of one chunk, or a program that stores a
+    byte where it may not."""
+    fail_write = corrupt = stray = None
 
     def write(self, address, data):
         self.writes = getattr(self, 'writes', 0) + 1
@@ -390,6 +391,12 @@ class FlakyBoard(ddr_sim.SimulatedBoard):
         if address == self.corrupt:
             data = bytes([data[0] ^ 1]) + data[1:]
         super().write(address, data)
+
+    def records(self, *args):
+        text = super().records(*args)
+        if self.stray is not None:
+            self.write(self.stray, bytes([self.read(self.stray, 1)[0] ^ 1]))
+        return text
 
 
 class SimulatedBoardTests(unittest.TestCase):
@@ -470,6 +477,19 @@ class SimulatedBoardTests(unittest.TestCase):
         self.assertIn('RUN FAIL', printed.getvalue())
         logs = max(self.out.glob('run-*'))
         self.assertNotIn(f'LOAD {weights["address"]:#x} ', (logs / 'positive/load.log').read_text())  # resumed
+
+    def test_a_store_into_any_read_only_load_fails_the_run(self):
+        segments = json.loads((self.bundle / 'loader-manifest.json').read_text())['segments']
+        # The parameters start the first of these loads, and an instruction image ends it.
+        places = [at for row in segments if not row['flags'] & 2 for at in (row['address'], row['address'] + row['file_bytes'] - 1)]
+        self.assertGreaterEqual(len(places), 2)
+        board = self.board()
+        for at in places:
+            board.stray = at
+            with self.subTest(address=hex(at)):
+                with self.assertRaisesRegex(TransportError, 'the program changed its read-only load'):
+                    ddr.execute(self.bundle, board, self.root / hex(at), simulate=True)
+                board.write(at, bytes([board.read(at, 1)[0] ^ 1]))  # the next run changes only its own byte
 
     def test_interrupted_load_resumes_and_runs_exact(self):
         first = self.board(fail_write=4)
