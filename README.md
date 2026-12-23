@@ -38,6 +38,7 @@ A good simulation prints `POSITIVE EXACT`, then `NEGATIVE MISMATCH` for the inpu
 A failed placement or check stops deployment.
 
 If an authored rule refuses capture, `atlascc deploy EXPORT -o OUT --allow-retained` permits the retained provider, the older capture route, for fixture zero.
+With this flag the whole deploy uses PyTorch's default CPU kernels, so placed capture can refuse an export that it accepts without the flag.
 Without permission, `deploy-status.json` records `REFUSED`, the attempted provider, and the rule's reason.
 A successful deploy and each run's `provider.json` record the selected provider.
 A retained EXACT compares against that provider's reference and does not qualify a placed image.

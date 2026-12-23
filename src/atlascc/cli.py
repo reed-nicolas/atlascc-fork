@@ -1,10 +1,13 @@
 """Deploy and run Atlas applications."""
 
 import argparse
+import os
+from pathlib import Path
 import subprocess
 import sys
 
 from atlas_mlir import deploy
+from atlas_mlir.deployment_pmu import export_profile
 from atlas_mlir.toolchain import ToolchainError, ToolFailure
 
 from . import run
@@ -13,6 +16,10 @@ from .preflight import deployment_preflight
 
 
 def _deploy_command(args):
+    export = Path(args.export)
+    if args.allow_retained or export.is_dir() and export_profile(export):
+        # The retained provider captures with PyTorch's default CPU kernels. PyTorch reads this once, at its first computation.
+        os.environ['ATEN_CPU_CAPABILITY'] = 'default'
     out = deploy.deploy(export=args.export, out=args.out, jtag=args.jtag,
                         allow_host_vector=args.allow_host_vector, runner_tools=tools(), allow_retained=args.allow_retained)
     if args.jtag:

@@ -2,6 +2,7 @@
 import contextlib
 from functools import partial
 import io
+import os
 from pathlib import Path
 import tempfile
 import tomllib
@@ -39,7 +40,7 @@ class DeployTests(unittest.TestCase):
 
     def test_cli_flags(self):
         args = ['deploy', str(self.export), '--jtag', '-o', str(self.out)]
-        with patch.object(b, 'deploy') as deploy, patch.object(cli, 'deployment_preflight'), contextlib.redirect_stdout(io.StringIO()):
+        with patch.dict(os.environ), patch.object(b, 'deploy') as deploy, patch.object(cli, 'deployment_preflight'), contextlib.redirect_stdout(io.StringIO()):
             for flags in ([], ['--allow-host-vector'], ['--allow-retained']):
                 self.assertEqual(cli.main([*args, *flags]), 0)
                 deploy.assert_called_with(export=str(self.export), jtag=True, out=str(self.out),
@@ -50,6 +51,18 @@ class DeployTests(unittest.TestCase):
                 cli.main([*args, *removed])
             self.assertEqual(result.exception.code, 2)
             deploy.assert_not_called()
+
+    def test_only_the_retained_provider_selects_the_default_kernels(self):
+        def seen(*, profile=None, flags=()):
+            with (patch.dict(os.environ), patch.object(b, 'deploy'), patch.object(cli, 'export_profile', return_value=profile),
+                  contextlib.redirect_stdout(io.StringIO())):
+                os.environ.pop('ATEN_CPU_CAPABILITY', None)
+                self.assertEqual(cli.main(['deploy', str(self.export), '-o', str(self.out), *flags]), 0)
+                return os.environ.get('ATEN_CPU_CAPABILITY')
+
+        self.assertIsNone(seen())
+        self.assertEqual(seen(flags=['--allow-retained']), 'default')
+        self.assertEqual(seen(profile=('platform.json', '0' * 64)), 'default')
 
     def test_cli_refuses_host_vector_by_default(self):
         entry = 0x80000000
