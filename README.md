@@ -29,7 +29,7 @@ source /bwrcq/scratch/reednicolas/atlascc/activate
 
 Authored exports use placed capture by default, which gives every operation of the exported graph its own place, on Atlas or on the host.
 A connected device entry runs as one image. Merlin links separate images and compiled host regions when the graph crosses a host operation.
-For example, two MLPs around a cumulative sum over columns run as one image without a host region, and an attention layer runs as five images and one host region in one launch.
+For example, two MLPs around a cumulative sum along the last dimension run as one image without a host region, and an attention layer runs as five images and one host region in one launch.
 Deploy checks each fixture against outputs computed with atlas-torchao's model of the hardware rounding, and runs a one-byte input mutation.
 Each placed deployment includes a compile record per image in `kit/application/tiles/<launch>/<image>/compile.json` and the placed checks in `kit/qualification/check.json`.
 It also includes `kit/application/image-graph.json` with the ordered groups and host builds.
@@ -60,7 +60,7 @@ atlascc deploy out/k32-export -o out/k32-jtag --jtag
 atlascc run out/k32-jtag
 ```
 
-`examples/export_ops.py` exports five modules: `qlinear`, a Linear of 2048 to 256, `attention`, a Llama attention layer with two heads, `relu_after_residual`, a convolution, a residual add, ReLU, and a Linear, `two_mlp`, two MLPs of 32 to 32, and `mlp_cumsum_mlp`, the same two with a cumulative sum between them. Every export has two input cases, called fixtures. The export's `differing` counts and the PyTorch warnings from `deploy` are expected.
+`examples/export_ops.py` exports six modules: `qlinear`, a Linear of 2048 to 256, `attention`, a Llama attention layer with two heads, `relu_after_residual`, a convolution, a residual add, ReLU, and a Linear, `two_mlp`, two MLPs of 32 to 32, `mlp_cumsum_mlp`, the same two with a cumulative sum along the last dimension between them, and `mlp_host_mlp`, with that sum along the first dimension. The Atlas design has a cumulative sum only along the last dimension, so `mlp_host_mlp` runs on Atlas, then on the host, then on Atlas again. Every export has two input cases, called fixtures. The export's `differing` counts and the PyTorch warnings from `deploy` are expected.
 
 ```bash
 python examples/export_ops.py attention out/attention-export

@@ -1,6 +1,6 @@
-"""Export one of five modules, with random weights and two input cases, to OUT_DIR.
+"""Export one of six modules, with random weights and two input cases, to OUT_DIR.
 
-Usage: python examples/export_ops.py qlinear|attention|relu_after_residual|two_mlp|mlp_cumsum_mlp OUT_DIR
+Usage: python examples/export_ops.py qlinear|attention|relu_after_residual|two_mlp|mlp_cumsum_mlp|mlp_host_mlp OUT_DIR
 """
 import sys
 from pathlib import Path
@@ -62,6 +62,12 @@ class MLPCumsumMLP(TwoMLP):
         return torch.relu(self.fc2(torch.cumsum(torch.relu(self.fc1(x)), dim=-1)))
 
 
+# The Atlas design has a cumulative sum only along the last dimension, so this one runs on the host.
+class MLPHostMLP(TwoMLP):
+    def forward(self, x):
+        return torch.relu(self.fc2(torch.cumsum(torch.relu(self.fc1(x)), dim=0)))
+
+
 def draw(*shapes):
     return [tuple(torch.randn(shape, dtype=BF16) for shape in shapes) for _ in range(2)]
 
@@ -76,7 +82,8 @@ MODULES = {"qlinear": (QLinear, lambda: draw((1, 64, 2048))),
            "attention": (Attention, attention_inputs),
            "relu_after_residual": (ReluAfterResidual, lambda: draw((1, 64, 13, 13), (1, 128, 7, 7))),
            "two_mlp": (TwoMLP, lambda: draw((32, 32))),
-           "mlp_cumsum_mlp": (MLPCumsumMLP, lambda: draw((32, 32)))}
+           "mlp_cumsum_mlp": (MLPCumsumMLP, lambda: draw((32, 32))),
+           "mlp_host_mlp": (MLPHostMLP, lambda: draw((32, 32)))}
 
 if __name__ == "__main__":
     if len(sys.argv) != 3 or sys.argv[1] not in MODULES:
