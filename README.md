@@ -4,7 +4,7 @@ The atlascc flow goes from [atlas-torchao](https://github.com/ucb-ee290c/atlas-t
 
 ## Setup
 
-You need Linux x86-64 with Bash, Git, a package manager (conda, mamba, or micromamba), about 30 GB of disk space for setup and the examples, and network access. With 8 cores, setup took 8 to 14 minutes and 17 GB. Each fixture that you simulate adds 1.1 GB.
+You need Linux x86-64 with Bash, Git, a package manager (conda, mamba, or micromamba), about 30 GB of disk space for setup and the examples, and network access. With 8 cores, setup took 8 to 14 minutes and 17 GB. Each fixture that you simulate adds 1.1 GB. If you have no package manager, [install micromamba](https://mamba.readthedocs.io/en/latest/installation/micromamba-installation.html).
 
 ```bash
 git clone https://github.com/ucb-bar/atlascc.git
@@ -25,7 +25,7 @@ source /bwrcq/scratch/reednicolas/atlascc/activate
 
 ## Commands
 
-`atlascc deploy EXPORT -o OUT` compiles an export into a fresh directory. By default it places the program in DDR. Use `--jtag` to place it in on-chip scratchpad and load it over JTAG.
+`atlascc --help` lists the commands. `atlascc deploy EXPORT -o OUT` compiles an export into a fresh directory. By default it places the program in DDR. Use `--jtag` to place it in on-chip scratchpad and load it over JTAG.
 
 Authored exports use placed capture by default, which gives every operation of the exported graph its own place, on Atlas or on the host.
 A connected device entry runs as one image. Merlin links separate images and compiled host regions when the graph crosses a host operation.
@@ -60,7 +60,7 @@ atlascc deploy out/k32-export -o out/k32-jtag --jtag
 atlascc run out/k32-jtag
 ```
 
-`examples/export_ops.py` exports five modules: `qlinear`, a Linear of 2048 to 256, `attention`, a Llama attention layer with two heads, `relu_after_residual`, a convolution, a residual add, ReLU, and a Linear, `two_mlp`, two MLPs of 32 to 32, and `mlp_cumsum_mlp`, the same two with a cumulative sum between them. Every export has two input cases, called fixtures.
+`examples/export_ops.py` exports five modules: `qlinear`, a Linear of 2048 to 256, `attention`, a Llama attention layer with two heads, `relu_after_residual`, a convolution, a residual add, ReLU, and a Linear, `two_mlp`, two MLPs of 32 to 32, and `mlp_cumsum_mlp`, the same two with a cumulative sum between them. Every export has two input cases, called fixtures. The export's `differing` counts and the PyTorch warnings from `deploy` are expected.
 
 ```bash
 python examples/export_ops.py attention out/attention-export
