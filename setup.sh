@@ -71,6 +71,11 @@ if [[ -n $previous && $(cat "$base/$previous") = "$install_record" &&
   step "penguin-perfmodel or its arithmetic library is missing or changed; rebuilding"
 fi
 
+# Under the lock, an install without .done-setup is left over from an interrupted or failed run.
+for partial in "$base"/install.????????; do
+  [[ -L $partial || ! -f $partial/setup.log || -e $partial/.done-setup ]] || rm -rf -- "$partial"
+done
+
 P=$(mktemp -d "$base/install.XXXXXXXX")
 LOG=$P/setup.log
 step "prefix $P, package manager $CONDA"
@@ -142,6 +147,7 @@ mkdir -p "$P/build/spike"
     make -j"${CMAKE_BUILD_PARALLEL_LEVEL:-4}" && make install ) >> "$LOG" 2>&1 || die "building Spike failed; see $LOG"
 test -x "$S/bin/spike" && test -f "$S/include/riscv/extension.h" || die "Spike is missing from $S"
 ! ldd "$S/bin/spike" | grep -q 'not found' || die "Spike cannot load its libraries"
+rm -rf -- "$P/build"  # Spike's objects, about 3 GB
 
 # 4. Install the submodule capture stack without resolving upstream Git URLs.
 step "installing atlascc and its capture stack"

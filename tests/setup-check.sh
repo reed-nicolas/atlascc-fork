@@ -126,10 +126,16 @@ if ! ATLASCC_CONDA="$scratch/mock/conda" ATLASCC_PREFIX="$fast" "$c/setup.sh" > 
   result=1
 fi
 rm -- "$fast/model"
+mkdir "$fast/install.partial0"
+touch "$fast/install.partial0/setup.log"
 if ATLASCC_CONDA="$scratch/mock/conda" ATLASCC_PREFIX="$fast" "$c/setup.sh" > "$scratch/missing.log" 2>&1 ||
     grep -q 'already installed' "$scratch/missing.log" || ! grep -q 'rebuild started' "$fast"/install.*/setup.log; then
   cat "$scratch/missing.log" >&2
   echo 'FAIL: setup reused an install whose penguin-perfmodel check failed' >&2
+  result=1
+fi
+if [[ -e $fast/install.partial0 || ! -f $fast/install.abcdefgh/.done-setup ]]; then
+  echo 'FAIL: setup did not remove only the partial install' >&2
   result=1
 fi
 exit "$result"
