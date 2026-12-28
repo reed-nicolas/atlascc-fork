@@ -192,7 +192,6 @@ export ATLAS_MODEL_CHECKER_PYTHON=$(q "$C/bin/python") COMPOSED_MODEL_PYTHON=$(q
 export SPIKE=$(q "$S/bin/spike") SPIKE_INCLUDE=$(q "$S/include")
 export ATLAS_ROOT=$(q "$atlas_source") ATLAS_OOT_BIN_DIR=$(q "$atlas_bin")
 export MERLIN_OOT_DESIGN=$(q "$SOURCES/merlin/examples/designs/atlas/spec") MERLIN_MLIR_INSTALL=$(q "$B")
-export MERLIN_NUMERICS_DIR=$(q "$P/numerics")
 export MERLIN_MLIR_OPT=$(q "$B/bin/mlir-opt") MERLIN_MLIR_TRANSLATE=$(q "$B/bin/mlir-translate") MERLIN_CLANG=$(q "$B/bin/clang")
 export PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1
 EOF
@@ -220,9 +219,6 @@ step "building penguin-perfmodel $(source_pin penguin-perfmodel) with rtl-numeri
   build || { rm -rf -- "$ATLAS_PENGUIN_ROOT/target" && build; } ) >> "$LOG" 2>&1 || die "building penguin-perfmodel failed; see $LOG"
 
 source "$P/env.sh"
-# The Atlas spec names its unary tables by digest, and Penguin holds them.
-merlin design import-numerics "$MERLIN_OOT_DESIGN" "$ATLAS_PENGUIN_ROOT/rtl-math/src/tables" >> "$LOG" 2>&1 \
-  || die "importing the unary tables failed; see $LOG"
 # Validate the exporter already present in the submodules.
 python -I "$HERE/scripts/verify_install.py" >> "$LOG" 2>&1 || die "installation validation failed; see $LOG"
 touch "$P/.done-setup"
