@@ -47,18 +47,15 @@ else
 fi
 
 for name in k32 k64 k32-jtag; do
-  width=32
   transport=spi
   flags=()
-  case "$name" in
-    k64) width=64;;
-    k32-jtag) transport=jtag; flags+=(--jtag);;
-  esac
-  export_dir=$work/k$width-export
-  if [[ $name != k32-jtag ]]; then
-    python "$HERE/examples/export_k32.py" "$export_dir" "$width"
+  if [[ $name = k32-jtag ]]; then
+    transport=jtag
+    flags+=(--jtag)
+  else
+    python "$HERE/examples/export_ops.py" "$work/exports" "$name"
   fi
-  atlascc deploy "$export_dir" -o "$work/$name" "${flags[@]}"
+  atlascc deploy "$work/exports/${name%-jtag}" -o "$work/$name" "${flags[@]}"
   atlascc run "$work/$name" --simulate | tee "$work/$name-run.log"
   python "$HERE/scripts/check_evidence.py" "$work/$name" "$work/$name-run.log" "$transport"
 done

@@ -1,65 +1,41 @@
 # atlascc
 
-The atlascc flow goes from [atlas-torchao](https://github.com/ucb-ee290c/atlas-torchao) (exports the FP8 model) → [model2MLIR](https://github.com/ucb-bar/model2MLIR) (turns the FX graph into MLIR) → [Merlin](https://github.com/ucb-bar/merlin) (splits the model into regions and manages the runtime) → [atlas-mlir](https://github.com/ucb-bar/atlas-mlir) (lowers the regions to Atlas instructions and host C) → [Baremetal-IDE](https://github.com/ucb-bar/Baremetal-IDE) (builds the RISC-V ELF) → a PCB, or simulation ([Spike](https://github.com/riscv-software-src/riscv-isa-sim) for the host, [npu_model](https://github.com/ucb-ee194-tapeout/npu_model) for Atlas).
+atlascc compiles PyTorch models for Atlas and runs them in simulation or on the chip.
+
+PyTorch model → quantized FX graph → [model2MLIR](https://github.com/ucb-bar/model2MLIR) → [Merlin](https://github.com/ucb-bar/merlin) → [atlas-mlir](https://github.com/ucb-bar/atlas-mlir) → [Baremetal-IDE](https://github.com/ucb-bar/Baremetal-IDE) → simulation or chip
+
+The examples use [atlas-torchao](https://github.com/ucb-ee290c/atlas-torchao) to make the quantized FX graph.
 
 ## Setup
 
-You need Linux x86-64 with Bash, Git, a package manager (conda, mamba, or micromamba), about 15 GB of disk space, and network access.
-
-This branch pins compiler and Merlin revisions that need to be published before setup can fetch them from the configured URLs.
+You need x86-64 Linux, Git, conda or mamba, and 20 GB of disk space.
 
 ```bash
 git clone https://github.com/ucb-bar/atlascc.git
 cd atlascc
-./setup.sh          # build the compiler, its dependencies, and Spike
-source ./activate   # put atlascc on your PATH
+./setup.sh
+source ./activate   # in every new shell
 ```
 
-### On [BWRC machines](https://github.com/ucb-ee194-tapeout/chipyard-lab/blob/main/lab1/chipyardlab.md#tour-of-bwrc-compute)
-
-The shared launcher below still uses the compiler entry point. Use the checkout setup for the moved atlascc CLI until the shared install is updated and verified.
+## Run a model
 
 ```bash
-source /bwrcq/scratch/reednicolas/atlascc/activate
+python examples/export_ops.py out/exports k32   # make the quantized FX graph
+atlascc deploy out/exports/k32 -o out/k32       # compile and check it
+atlascc run out/k32 --simulate                  # run it in simulation
 ```
 
-## Commands
+It worked if the last line starts with `RUN SIM PASS`. You can replace `k32` with `attention` or any other model in [`examples/export_ops.py`](examples/export_ops.py).
 
-`atlascc deploy EXPORT -o OUT` compiles an export into a fresh directory. By default it places the program in DDR. Use `--jtag` to place it in on-chip scratchpad and load it over JTAG.
-
-Before linking the ELF, `deploy` checks the whole compiled program. The generated host C runs natively on the build machine, each Atlas launch runs in npu_model, and the outputs must match, byte for byte, the exported FP8 model evaluated independently from its atlas-torchao archive.
-
-`atlascc run OUT --simulate` runs a deployment in simulation (Spike for the host, npu_model for Atlas). Live PCB runs require a JTAG deployment, a declared OpenOCD build, and an accessible UART device. Set `NOV_OPENOCD` to the executable path. The runner expects the board UART at `/dev/serial/by-id/usb-FTDI_Dual_RS232-HS-if01-port0`.
+## Use your own model
 
 ```bash
-python examples/export_k32.py out/k32-export   # quantize the K32 PyTorch module to FP8 and export it
-atlascc deploy out/k32-export -o out/k32       # compile, check the host C on the build machine and Atlas code in npu_model, build the ELF
-atlascc run out/k32 --simulate
+cp examples/my_model.example.py examples/my_model.py   # edit it to import your model and two example inputs
+python examples/my_model.py
+atlascc deploy out/exports/my_model -o out/my_model
+atlascc run out/my_model --simulate
 ```
 
-For a live PCB run with OpenOCD and the board UART available:
+## More
 
-```bash
-atlascc deploy out/k32-export -o out/k32-jtag --jtag
-atlascc run out/k32-jtag
-```
-
-## Your own kernel
-
-For models already supported by atlas-torchao, use the [`atq` CLI](https://github.com/ucb-ee290c/atlas-torchao/pull/22).
-
-For your own PyTorch module, use `examples/export_k32.py` as a template for `examples/export_my_kernel.py`. Pass a factory function that returns your module and at least two distinct fixed-shape input cases to atlas-torchao's [`export_module`](https://github.com/ucb-ee290c/atlas-torchao/blob/main/src/scripts/tile_flow/export_module.py). Then deploy and run the export.
-
-```bash
-python examples/export_my_kernel.py out/kernel-export
-atlascc deploy out/kernel-export -o out/kernel
-atlascc run out/kernel --simulate
-```
-
-## Manual CI
-
-From a checkout on any BWRC machine, this check builds a fresh install, deploys K32 and K64 for DDR and K32 for JTAG through the npu_model check, and runs their ELFs in simulation (Spike and npu_model).
-
-```bash
-scripts/ci.sh /absolute/new/folder
-```
+[`docs/deployment.md`](docs/deployment.md) explains what `deploy` checks, the files it writes, runs on the chip, and common problems.
