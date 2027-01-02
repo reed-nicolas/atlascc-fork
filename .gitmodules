@@ -19,3 +19,9 @@
 [submodule "sources/riscv-isa-sim"]
 	path = sources/riscv-isa-sim
 	url = https://github.com/riscv-software-src/riscv-isa-sim.git
+[submodule "sources/pyuartsi"]
+	path = sources/pyuartsi
+	url = https://github.com/ucb-bar/pyuartsi.git
+[submodule "sources/pyspitsi"]
+	path = sources/pyspitsi
+	url = https://github.com/ucb-bar/pyspitsi.git

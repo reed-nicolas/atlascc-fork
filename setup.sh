@@ -104,11 +104,13 @@ pip_locked() {  # pip_locked PYTHON LOCK: exact versions, each wheel checked aga
 }
 
 # 1. Toolchains: MLIR, clang, CMake, and a C++ compiler to build atlas-opt; Rust to build penguin-perfmodel; the RISC-V tools;
-#    Python 3.14 for the exactness checker.
+#    Python 3.14 for the exactness checker; OpenOCD for the board.
 env_create build
 env_create riscv
 env_create checker
-B=$P/envs/build C=$P/envs/checker R=$P/envs/riscv
+env_create openocd
+B=$P/envs/build C=$P/envs/checker R=$P/envs/riscv O=$P/envs/openocd/bin/openocd
+"$O" --version >> "$LOG" 2>&1 || die "OpenOCD does not start; see $LOG"
 for tool in gcc ar ld objcopy; do
   test -x "$R/riscv-tools/bin/riscv64-unknown-elf-$tool" || die "riscv64-unknown-elf-$tool is missing from $R/riscv-tools/bin"
   ! ldd "$R/riscv-tools/bin/riscv64-unknown-elf-$tool" | grep -q 'not found' || die "riscv64-unknown-elf-$tool cannot load its libraries"
@@ -163,6 +165,8 @@ git -C "$SOURCES/atlas-torchao" archive "$(source_pin atlas-torchao)" -- . "${gi
 { pip_locked "$P/venv/bin/python" pip-compiler.txt &&
   "$P/venv/bin/python" -m pip install -q --no-deps --no-build-isolation -e "$SOURCES/merlin" -e "$SOURCES/model2MLIR" &&
   "$P/venv/bin/python" -m pip install -q --no-deps --no-build-isolation "$exporter_source" &&
+  PATH=$P/venv/bin:$PATH "$P/venv/bin/python" -m pip install -q --no-deps --no-build-isolation \
+    "$SOURCES/pyuartsi" "$SOURCES/pyspitsi" &&
   "$P/venv/bin/python" -m pip install -q --no-deps "$WHEEL[oot]" &&
   "$P/venv/bin/python" -m pip install -q --no-deps --no-build-isolation "$HERE"; } >> "$LOG" 2>&1 \
   || die "installing atlascc failed; see $LOG"
@@ -189,6 +193,7 @@ export PATH=$(q "$P/bin"):$(q "$P/venv/bin"):$(q "$R/riscv-tools/bin")\${PATH:+:
 export ATLAS_PENGUIN_ROOT=$(q "$SOURCES/penguin-perfmodel")
 export ATLAS_BAREMETAL_IDE=$(q "$SOURCES/Baremetal-IDE") ATLAS_TORCHAO_ROOT=$(q "$SOURCES/atlas-torchao")
 export ATLAS_MODEL_CHECKER_PYTHON=$(q "$C/bin/python") COMPOSED_MODEL_PYTHON=$(q "$C/bin/python")
+export NOV_OPENOCD=\${NOV_OPENOCD:-$(q "$O")}
 export SPIKE=$(q "$S/bin/spike") SPIKE_INCLUDE=$(q "$S/include")
 export ATLAS_ROOT=$(q "$atlas_source") ATLAS_OOT_BIN_DIR=$(q "$atlas_bin")
 export MERLIN_OOT_DESIGN=$(q "$SOURCES/merlin/examples/designs/atlas/spec") MERLIN_MLIR_INSTALL=$(q "$B")

@@ -69,6 +69,16 @@ class CondaBuildTests(unittest.TestCase):
         self.assertNotEqual(sha(self.raw), sha(self.installed))
         self.bench()
 
+    def test_receipt_of_an_explicit_lock_passes(self):
+        self.receipt['sha256'] = None
+        for name in ('file_mode', 'prefix_placeholder'):
+            del self.receipt['paths_data']['paths'][0][name]
+        self.write_receipt()
+        self.bench()
+        self.binary.write_bytes(self.installed + b'tampered')
+        with self.assertRaises(ValueError):
+            self.bench()
+
     def test_modified_binary_refuses_even_with_updated_receipt(self):
         self.binary.write_bytes(self.installed + b'tampered')
         self.receipt['paths_data']['paths'][0]['sha256_in_prefix'] = sha(self.binary.read_bytes())

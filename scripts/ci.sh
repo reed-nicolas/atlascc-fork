@@ -59,5 +59,5 @@ for name in k32 k64 k32-jtag; do
   atlascc run "$work/$name" --simulate | tee "$work/$name-run.log"
   python "$HERE/scripts/check_evidence.py" "$work/$name" "$work/$name-run.log" "$transport"
 done
-(cd "$HERE" && ATLAS_DDR_DEPLOYMENT="$work/k32" python -m pytest tests)
+(cd "$HERE" && ATLAS_DDR_DEPLOYMENT="$work/k32" ATLAS_TEST_OPENOCD_RELOCATED="$NOV_OPENOCD" python -m pytest tests)
 status=PASS

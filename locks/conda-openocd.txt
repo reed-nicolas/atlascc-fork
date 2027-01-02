@@ -1,0 +1,17 @@
+# atlascc conda lock for the openocd environment, exact package files with their MD5 digests
+@EXPLICIT
+https://conda.anaconda.org/conda-forge/linux-64/_openmp_mutex-4.5-20_gnu.conda#a9f577daf3de00bca7c3c76c0ecbd1de
+https://conda.anaconda.org/conda-forge/noarch/ca-certificates-2026.11.20-hbd8a1cb_0.conda#05f63e1cbcb57e737619f989a2b8c8b3
+https://conda.anaconda.org/conda-forge/linux-64/libcap-2.78-h084b8d7_1.conda#5db514adf5f843126ff846d1510f22a4
+https://conda.anaconda.org/conda-forge/linux-64/libcapstone-5.0.7-hb03c661_0.conda#be217b3deddcbe6608b5abaa04c18d3f
+https://conda.anaconda.org/conda-forge/linux-64/libftdi-1.5-h5888daf_1.conda#a52a03a9c7ae18af1753f5875defc2b3
+https://conda.anaconda.org/conda-forge/linux-64/libgcc-16.2.0-ha9f2e26_8.conda#0301913580532546d44d35f917044f76
+https://conda.anaconda.org/conda-forge/linux-64/libgomp-16.2.0-he0feb66_8.conda#67bdb8e76d3bec81156cb2c710969894
+https://conda.anaconda.org/conda-forge/linux-64/libhidapi-0.16.0-he6a1179_0.conda#c710bd9014890cb2baf584fe149b3763
+https://conda.anaconda.org/conda-forge/linux-64/libjaylink-0.4.0-hd0c01bc_1.conda#9e2f25f3c23b6f07a2f48b3f484d144f
+https://conda.anaconda.org/conda-forge/linux-64/libstdcxx-16.2.0-h934c35e_8.conda#bff637e9c25b6ebc1e67bbe5eddc8ef1
+https://conda.anaconda.org/conda-forge/linux-64/libudev1-263-h26e0ef7_0.conda#3ebf352e56fb4e22f50623e899acf055
+https://conda.anaconda.org/conda-forge/linux-64/libusb-1.0.30-h0d1bbbc_1.conda#b02540b6d1794b86c84aea24047cbeff
+https://conda.anaconda.org/conda-forge/linux-64/libzlib-1.3.2-hc0fcb76_4.conda#81a4f5e446f547da7bdf1f5317e48c1b
+https://conda.anaconda.org/conda-forge/linux-64/openocd-0.12.0-h6376dc9_0.conda#249826ac9cdc91e939b0f3d91e93f7e3
+https://conda.anaconda.org/conda-forge/linux-64/openssl-3.6.5-h781a0a9_0.conda#5a51a2ea653f120240b1a9bf76e0aae9

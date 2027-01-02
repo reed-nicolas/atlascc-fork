@@ -6,7 +6,10 @@ from pathlib import Path
 
 from atlas_mlir.provenance import environment_record
 from atlas_mlir.torchao import activate
+from atlascc.runner.preflight import authenticate_openocd
 from exporter import atlas_fx_ops
+import pyspitsi  # noqa: F401
+import pyvisa_py  # noqa: F401
 
 if not Path(atlas_fx_ops.__file__).is_relative_to(sys.prefix):
     raise SystemExit('atlas-torchao operators must be importable from the compiler installation')
@@ -17,6 +20,7 @@ if atlas_source != Path(os.environ['ATLASCC_INSTALL_ROOT']) / 'atlas-source':
     raise SystemExit('unexpected Atlas compiler source directory')
 if Path(os.environ['ATLAS_TORCHAO_ROOT']) != root / 'sources/atlas-torchao':
     raise SystemExit('unexpected atlas-torchao source directory')
+authenticate_openocd(Path(os.environ['ATLASCC_INSTALL_ROOT']) / 'envs/openocd/bin/openocd')
 exporter = activate()
 print(f"atlas-torchao {exporter['revision']}")
 for name in ('atlas-opt', 'atlas-emit'):

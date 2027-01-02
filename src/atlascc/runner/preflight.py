@@ -63,7 +63,9 @@ def _conda_digest(executable, pin):
         raise ValueError('conda OpenOCD must be PREFIX/bin/openocd')
     prefix = executable.parent.parent
     receipt = json.loads(read_bytes(prefix / 'conda-meta' / pin['record']))
-    if receipt['sha256'] != pin['sha256']:
+    # An install from an explicit lock file records neither this digest nor the relocation fields. The pinned package
+    # metadata below is what authenticates the bytes.
+    if receipt.get('sha256') not in (None, pin['sha256']):
         raise ValueError('OpenOCD conda package differs')
     source = Path(receipt['link']['source'])
     if not source.is_absolute():
@@ -86,7 +88,7 @@ def _conda_digest(executable, pin):
     entry, installed = paths[0], recorded[0]
     keys = ('path_type', 'file_mode', 'prefix_placeholder', 'sha256', 'size_in_bytes')
     if (entry['path_type'] != 'hardlink' or entry['file_mode'] != 'binary'
-            or any(installed[k] != entry[k] for k in keys)):
+            or any(installed.get(k, entry[k]) != entry[k] for k in keys)):
         raise ValueError('OpenOCD conda relocation record differs')
     raw = read_bytes(source / 'bin/openocd')
     if len(raw) != entry['size_in_bytes'] or hashlib.sha256(raw).hexdigest() != entry['sha256']:
