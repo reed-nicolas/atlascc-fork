@@ -64,23 +64,25 @@ A deployment with `--jtag` prints only the last one.
 
 ### From DDR
 
-This is the default. `OUT/kit/chip.elf` is a baremetal program that runs from DDR at `0x80000000`. `atlascc run` can't load it onto the chip yet, so load and start it with a TSI client, for example [PySPITSI](https://github.com/ucb-bar/pyspitsi/pull/1) over SPI.
-
-The program prints one `ATLAS HASH` line for each output over UART, and then `ATLAS COMPLETE`. The run is right if each hash matches the file with the expected output.
+This is the default. [`docs/board.md`](board.md) lists the equipment and the settings.
 
 ```bash
-sha256sum OUT/kit/reference/output_*.bin
+atlascc run OUT
 ```
+
+`atlascc run` switches the chip on, programs the FPGA, loads `OUT/kit/chip.elf` into DDR, runs it, checks every output byte, and switches the chip off. A good run ends like in simulation, with `RUN PASS` as the last line.
 
 ### From on-chip memory
 
 This is only for models that fit in on-chip memory. `atlascc run` loads the program over JTAG, runs it, and checks the outputs.
 
-Set `NOV_OPENOCD` to the absolute path of one of the [supported OpenOCD builds](../src/atlascc/runner/openocd-builds.json). The UART must be at `/dev/serial/by-id/usb-FTDI_Dual_RS232-HS-if01-port0`.
+The program is built for 100 MHz, and `atlascc run` doesn't switch the chip on or off, so [`atlascc board`](board.md#single-steps) does. The UART must be at `/dev/serial/by-id/usb-FTDI_Dual_RS232-HS-if01-port0`. To use another of the [supported OpenOCD builds](../src/atlascc/runner/openocd-builds.json), set `NOV_OPENOCD` to its absolute path.
 
 ```bash
 atlascc deploy EXPORT -o OUT --jtag
+atlascc board on --mhz 100
 atlascc run OUT
+atlascc board off
 ```
 
 ## Common problems
