@@ -310,7 +310,7 @@ def _worker(path):
     uart = work / 'uart.log'
     tag = request['record_tag'] if request['tohost'] is None else 'tohost exit'
     scratch = HOST_WINDOW[1] - HOST_WINDOW[0]
-    argv = [request['spike'], '--isa=rv64gcv_zicntr', '--priv=m', f'-m0x{HOST_WINDOW[0]:x}:0x{scratch:x}',
+    argv = [request['spike'], '--isa=rv64gcv_zicntr_zvl256b', '--priv=m', f'-m0x{HOST_WINDOW[0]:x}:0x{scratch:x}',
             f'--pc=0x{request["entry"]:x}', f'--extlib={plugin}',
             f'--device=atlas_vmem,0x{VMEM_BASE:x},0x{VMEM_BYTES:x},{vmem}',
             f'--device=atlas_vmem,0x{request["ddr_base"]:x},0x{request["ddr_bytes"]:x},{request["ddr"]}',
