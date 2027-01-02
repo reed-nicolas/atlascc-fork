@@ -100,9 +100,9 @@ class DeployTests(unittest.TestCase):
 
     def test_cli_run_flags(self):
         with patch.object(cli.run, 'execute') as run:
-            for flags in ([], ['--simulate']):
+            for flags, values in (([], {}), (['--simulate'], dict(simulate=True)), (['--volts', '0.9', '--mhz', '400'], dict(volts=.9, mhz=400))):
                 self.assertEqual(cli.main(['run', str(self.out), *flags]), 0)
-                run.assert_called_with(str(self.out), simulate=bool(flags))
+                run.assert_called_with(str(self.out), **dict(simulate=False, volts=None, mhz=None) | values)
             for flag in ('--dry-run', '--negative', '--serial', '--inputs', '--reference', '--allow-transport'):
                 with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as result:
                     cli.main(['run', str(self.out), flag])

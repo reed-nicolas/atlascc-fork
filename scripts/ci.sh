@@ -2,6 +2,7 @@
 set -euo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 source "$HERE/scripts/pins.sh"
+unset NOV_OPENOCD  # test the installed one
 usage() { echo 'Usage: scripts/ci.sh [--shared INSTALL_CHECKOUT] /absolute/new/folder' >&2; exit 2; }
 shared=
 if [[ ${1:-} = --shared ]]; then

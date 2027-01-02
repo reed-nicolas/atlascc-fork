@@ -1,5 +1,5 @@
 """Ordered, single-attempt entry point for an authenticated chip kit."""
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout, suppress
 from datetime import datetime, timezone
 import io
 import json
@@ -12,6 +12,7 @@ from atlas_mlir.chiprunner.composed_sim import SimTransport
 from atlas_mlir.chiprunner.kit_manifest import NumericalError, load
 from atlas_mlir.deploy import Refusal, safe_path, verify_placed_kit
 
+from . import board as bench
 from .runner import check_rung, composed_tcl, run_kit, tcl_rpc, transport_log
 from .preflight import require_ready, verify_tools
 
@@ -206,20 +207,43 @@ def _run_logs(out, status):
     return logs
 
 
-def _board_ddr(out, *, simulate, status):
-    """A board DDR deployment: chip.elf, then its expected-fail negative, loaded into DDR and run (runner/ddr.py).
-
-    The deployment's declared transport chooses the link. Simulation runs both on the simulated board, whose DDR
-    and load journal persist in OUT across runs.
-    """
+def _arms(bundle, board, logs, *, simulate):
+    """chip.elf, then its expected-fail negative."""
     from .runner import ddr
-    if not simulate:
-        raise Refusal('no SPI loader for this board yet; atlascc run OUT --simulate runs the deployment '
-                      'on the simulated board')
+    for negative in (False, True):
+        name = 'negative' if negative else 'positive'
+        try:
+            record = ddr.execute(bundle, board, logs / name, negative=negative, simulate=simulate)
+        except NumericalError:
+            record = (logs / name / 'run.json').is_file() and json.loads((logs / name / 'run.json').read_text())
+            if not negative or not record or record['verdict'] != 'MISMATCH':
+                raise  # only the negative's packaged output mismatch is its expected failure
+        else:
+            if negative:
+                raise Refusal('negative: completed without an output mismatch')
+        print(f'{name.upper()} {record["verdict"]} ({record["board"]["link"]} board) load '
+              + json.dumps(record['load'], sort_keys=True))
+        if phases := record.get('phases'):
+            print(f'{name.upper()} PHASES ' + json.dumps(phases))
+
+
+def _board_ddr(out, *, simulate, status, volts, mhz):
+    """A board DDR deployment, loaded into DDR and run (runner/ddr.py) on the chip (board.py) or the simulated board,
+    whose DDR and load journal persist in OUT across runs."""
+    from .runner import ddr
     bundle = safe_path(out / 'kit')
+    if not simulate:
+        settings = bench.settings(volts, mhz)
+        for elf in ('chip.elf', 'negative/chip.elf'):
+            ddr.plan(bundle, elf)  # refuse a broken deployment before the chip is on
+        divisor = json.loads((bundle / 'manifest.json').read_text())['bench_facts']['uart_divisor']
     logs = _run_logs(out, status)
     verdict = 'FAIL'
     try:
+        if not simulate:
+            bench.run(settings, logs, divisor, lambda chip: _arms(bundle, chip, logs, simulate=False))
+            verdict = 'PASS'
+            return logs
         from .runner.ddr_sim import SimulatedBoard
         target = ddr.plan(bundle, simulate=True)
         board = SimulatedBoard(out / 'simulated-board', bundle, target['board'], target['ddr'],
@@ -229,21 +253,7 @@ def _board_ddr(out, *, simulate, status):
             raise tcl_rpc.TransportError('run stopped by ' + signal.Signals(number).name)
         previous = {number: signal.signal(number, stop) for number in (signal.SIGTERM, signal.SIGINT)}
         try:
-            for negative in (False, True):
-                name = 'negative' if negative else 'positive'
-                try:
-                    record = ddr.execute(bundle, board, logs / name, negative=negative, simulate=True)
-                except NumericalError:
-                    record = (logs / name / 'run.json').is_file() and json.loads((logs / name / 'run.json').read_text())
-                    if not negative or not record or record['verdict'] != 'MISMATCH':
-                        raise  # only the negative's packaged output mismatch is its expected failure
-                else:
-                    if negative:
-                        raise Refusal('negative: completed without an output mismatch')
-                print(f'{name.upper()} {record["verdict"]} ({record["board"]["link"]} board) load '
-                      + json.dumps(record['load'], sort_keys=True))
-                if phases := record.get('phases'):
-                    print(f'{name.upper()} PHASES ' + json.dumps(phases))
+            _arms(bundle, board, logs, simulate=True)
         finally:
             board.close()
             for number, handler in previous.items():
@@ -251,13 +261,15 @@ def _board_ddr(out, *, simulate, status):
         verdict = 'SIM PASS'
         return logs
     except (OSError, ValueError, KeyError, RuntimeError) as error:
-        (logs / 'failure.txt').write_text(str(error) + '\n')
+        with suppress(OSError):  # neither a full disk nor a closed terminal may hide that the chip may still be on
+            (logs / 'failure.txt').write_text(str(error) + '\n')
         raise Refusal(str(error)) from error
     finally:
-        print(f'RUN {verdict} logs={logs}')
+        with suppress(OSError):
+            print(f'RUN {verdict} logs={logs}', flush=True)
 
 
-def execute(out, *, simulate=False):
+def execute(out, *, simulate=False, volts=None, mhz=None):
     out = safe_path(out)
     status_path = out / 'deploy-status.json'
     if not status_path.is_file():
@@ -271,8 +283,10 @@ def execute(out, *, simulate=False):
         if status.get('provider', 'placed') != 'placed':
             raise Refusal('provider disagrees with placed verification')
         status['provider'] = 'placed'
+    if (simulate or status.get('transport') != 'spi') and (volts, mhz) != (None, None):
+        raise Refusal('--volts and --mhz are for a run from DDR on the chip')
     if status.get('transport') == 'spi' and status['status'] == 'PACKAGED':
-        return _board_ddr(out, simulate=simulate, status=status)
+        return _board_ddr(out, simulate=simulate, status=status, volts=volts, mhz=mhz)
     if status.get('transport') != 'jtag':
         raise Refusal(f'deployment declares transport {status.get("transport")!r}; atlascc run knows jtag and spi')
     if status['status'] == 'PACKAGED_BLOCKED' and not simulate:
@@ -291,7 +305,8 @@ def execute(out, *, simulate=False):
             else:
                 if any(region['kind'] != 'elf' for region in manifest['composed']['regions']):
                     raise Refusal('live composed execution needs a linked step ELF for every region')
-                _composed_rung(bundle, logs)
+                with bench.lock():
+                    _composed_rung(bundle, logs)
         elif simulate:
             _simulate_rung(bundle, logs)
             _simulate_rung(bundle, logs, negative=True)
@@ -302,7 +317,8 @@ def execute(out, *, simulate=False):
             (logs / 'preflight.log').write_text(capture.getvalue())
             if rc:
                 raise Refusal('fresh preflight failed')
-            _rung(bundle, logs)
+            with bench.lock():
+                _rung(bundle, logs)
         verdict = 'SIM PASS' if simulate else 'PASS'
         return logs
     except (OSError, ValueError, KeyError, RuntimeError) as error:

@@ -1,0 +1,9 @@
+# Copy this file to board.toml and fill it in. docs/board.md says where each value comes from.
+supply = "TCPIP::192.0.2.10::gpib0,11::INSTR"
+clock = "TCPIP::192.0.2.10::gpib0,1::INSTR"
+fpga = "XXXXXXXXXX"
+console = "/dev/serial/by-id/usb-FTDI_Dual_RS232-HS-if01-port0"
+bitstream = "/path/to/SophiaLakeHarness.bit"
+vivado = "/path/to/Vivado/bin/vivado"
+volts = 1.0
+mhz = 500

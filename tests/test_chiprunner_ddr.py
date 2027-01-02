@@ -337,7 +337,7 @@ class ProtocolTests(unittest.TestCase):
                 deployment_run.execute(self.out)
 
     def test_front_door_chooses_by_the_declared_transport(self):
-        with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(Refusal, 'no SPI loader'):
+        with patch.dict(os.environ, ATLASCC_SOURCE_ROOT=str(self.root)), self.assertRaisesRegex(Refusal, 'board.toml is missing'):
             deployment_run.execute(self.out)
 
 

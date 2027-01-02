@@ -12,4 +12,4 @@ dependencies = ["atlas-mlir[oot]"]
 atlascc = "atlascc.cli:main"
 
 [tool.setuptools.package-data]
-"atlascc.runner" = ["atlas-soc.cfg", "openocd-builds.json"]
+"atlascc.runner" = ["atlas-soc.cfg", "flash.tcl", "openocd-builds.json"]

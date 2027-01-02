@@ -1,4 +1,5 @@
 .atlascc/
+/board.toml
 __pycache__/
 *.pyc
 
